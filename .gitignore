@@ -1,0 +1,32 @@
+# Dépendances
+node_modules/
+
+# Build
+dist/
+.output/
+.nitro/
+.wrangler/
+.tanstack/
+*.tsbuildinfo
+
+# Environnement
+.env
+.env.local
+.env.*.local
+
+# Données locales
+uploads/
+debug/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Divers
+.DS_Store
+coverage/
+
+
+ANALYSE_PDF_STYLE.md
+AGENTS.md
