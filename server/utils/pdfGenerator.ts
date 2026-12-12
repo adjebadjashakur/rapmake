@@ -25,11 +25,11 @@ const PT = 0.3528;
 const DAILY_WEIGHTS = {
   profile: 2.4,
   datetime: 1.15,
-  keyUpdate: 2.4,
-  summary: 2.9,
-  tasksTech: 2.2,
+  keyUpdate: 2.3,
+  summary: 2.7,
+  tasksTech: 2.6,
   diffSol: 2.5,
-  tomorrowComments: 2.5,
+  tomorrowComments: 2.4,
   help: 1.2,
 };
 
@@ -249,15 +249,19 @@ function paraItems(text?: string | null): Item[] {
   return t ? [{ text: t }] : [];
 }
 
-function bulletItems(list: string[]): Item[] {
-  return list
-    .map((t) => clean(t))
+function bulletItems(list: unknown): Item[] {
+  const values = Array.isArray(list) ? list : [];
+  return values
+    .map((t) => clean(typeof t === "string" ? t : String(t ?? "")))
     .filter(Boolean)
     .map((text) => ({ text, bullet: true }));
 }
 
-function drawChips(doc: jsPDF, techs: string[], box: Box) {
-  const list = techs.map((t) => clean(t)).filter(Boolean);
+function drawChips(doc: jsPDF, techs: unknown, box: Box) {
+  const values = Array.isArray(techs) ? techs : [];
+  const list = values
+    .map((t) => clean(typeof t === "string" ? t : String(t ?? "")))
+    .filter(Boolean);
   if (!list.length) return fitItems(doc, [], box);
   const fs = 9.5;
   const chipH = 6.5;
@@ -476,102 +480,32 @@ export async function generateDailyPdf(
       ? `${report.startTime.slice(0, 5)} – ${report.endTime.slice(0, 5)}`
       : "";
   const info = profileRows(profile).filter(([, v]) => clean(v));
-  const rows: GridRow[] = [];
+  const f = new Flow(doc);
 
-  if (info.length) {
-    rows.push({
-      weight: DAILY_WEIGHTS.profile,
-      cells: [
-        {
-          label: "Informations du stage",
-          draw: (b) => drawInfoGrid(doc, info, b),
-        },
-      ],
-    });
-  }
-  rows.push({
-    weight: DAILY_WEIGHTS.datetime,
-    cells: [
-      {
-        label: "Date",
-        draw: (_b, r0) =>
-          valueCell(doc, cap(fmtLong(report.reportDate)), r0.x, r0.y, r0.h),
-      },
-      {
-        label: "Horaires",
-        draw: (_b, r0) => valueCell(doc, hours, r0.x, r0.y, r0.h),
-      },
-    ],
-  });
-  rows.push({
-    weight: DAILY_WEIGHTS.keyUpdate,
-    cells: [
-      {
-        label: "Mise à jour clé",
-        draw: (b) => fitItems(doc, paraItems(report.keyUpdate), b),
-      },
-    ],
-  });
-  rows.push({
-    weight: DAILY_WEIGHTS.summary,
-    cells: [
-      {
-        label: "Résumé du travail",
-        draw: (b) => fitItems(doc, paraItems(report.summary), b),
-      },
-    ],
-  });
-  rows.push({
-    weight: DAILY_WEIGHTS.tasksTech,
-    cells: [
-      {
-        label: "Tâches réalisées",
-        draw: (b) => fitItems(doc, bulletItems(report.tasks), b),
-      },
-      {
-        label: "Technologies utilisées",
-        draw: (b) => drawChips(doc, report.technologies, b),
-      },
-    ],
-  });
-  rows.push({
-    weight: DAILY_WEIGHTS.diffSol,
-    cells: [
-      {
-        label: "Difficultés rencontrées",
-        draw: (b) => fitItems(doc, paraItems(report.difficulties), b),
-      },
-      {
-        label: "Solutions / apprentissages",
-        draw: (b) => fitItems(doc, paraItems(report.solutions), b),
-      },
-    ],
-  });
-  rows.push({
-    weight: DAILY_WEIGHTS.tomorrowComments,
-    cells: [
-      {
-        label: "Travail prévu pour demain",
-        draw: (b) => fitItems(doc, paraItems(report.tomorrowPlan), b),
-      },
-      {
-        label: "Commentaires",
-        draw: (b) => fitItems(doc, paraItems(report.comments), b),
-      },
-    ],
-  });
+  f.infoCard("Informations du stage", info);
+  f.infoCard("Date et horaires", [
+    ["Date", cap(fmtLong(report.reportDate))],
+    ["Horaires", hours || "-"],
+  ]);
+
+  f.card("Mise à jour clé", paraItems(report.keyUpdate));
+  f.card("Résumé du travail", paraItems(report.summary));
+  f.card("Tâches réalisées", bulletItems(report.tasks));
+  const techs = (Array.isArray(report.technologies) ? report.technologies : [])
+    .map((t) => clean(typeof t === "string" ? t : String(t ?? "")))
+    .filter(Boolean);
+  f.card(
+    "Technologies utilisées",
+    techs.length ? [{ text: techs.join("  •  ") }] : [],
+  );
+  f.card("Difficultés rencontrées", paraItems(report.difficulties));
+  f.card("Solutions / apprentissages", paraItems(report.solutions));
+  f.card("Travail prévu pour demain", paraItems(report.tomorrowPlan));
+  f.card("Commentaires", paraItems(report.comments));
   if (report.needsHelp) {
-    rows.push({
-      weight: DAILY_WEIGHTS.help,
-      cells: [
-        {
-          label: "Besoin d'aide",
-          draw: (b) => fitItems(doc, paraItems(report.helpDetails || "Oui"), b),
-        },
-      ],
-    });
+    f.card("Besoin d'aide", paraItems(report.helpDetails || "Oui"));
   }
-  drawGrid(doc, rows, M + HEADER_H + G);
+
   if (attachments.length > 0) {
     drawAttachmentPages(doc, attachments, report.reportDate);
   }
@@ -649,14 +583,14 @@ class Flow {
     }
   }
 
-  infoCard(pairs: [string, string][]) {
+  infoCard(label: string, pairs: [string, string][]) {
     const doc = this.doc;
     const filled = pairs.filter(([, v]) => clean(v));
     if (!filled.length) return;
     const rowsN = Math.ceil(filled.length / 3);
     const h = 13 + rowsN * 9 + 3;
     this.ensure(h);
-    const box = card(doc, M, this.y, IW, h, "Informations du stage");
+    const box = card(doc, M, this.y, IW, h, label);
     drawInfoGrid(doc, filled, box);
     this.y += h + G;
   }
@@ -686,7 +620,7 @@ export async function generateWeeklyPdf(
   );
   const f = new Flow(doc);
 
-  f.infoCard([
+  f.infoCard("Informations du stage", [
     ...profileRows(profile),
     ["Semaine de stage", weekNo ? `Semaine ${weekNo}` : ""],
     ["Jours renseignés", `${sorted.length}`],
@@ -702,7 +636,9 @@ export async function generateWeeklyPdf(
   f.card("Résumé de la semaine", summaryItems);
 
   const workItems: Item[] = bulletItems(
-    Array.from(new Set(sorted.flatMap((r) => r.tasks))),
+    Array.from(
+      new Set(sorted.flatMap((r) => (Array.isArray(r.tasks) ? r.tasks : []))),
+    ),
   );
   sorted.forEach((r) => {
     if (clean(r.summary)) {
@@ -717,8 +653,14 @@ export async function generateWeeklyPdf(
   });
   f.card("Travaux réalisés", workItems);
 
-  const techs = Array.from(new Set(sorted.flatMap((r) => r.technologies)))
-    .map((t) => clean(t))
+  const techs = Array.from(
+    new Set(
+      sorted.flatMap((r) =>
+        Array.isArray(r.technologies) ? r.technologies : [],
+      ),
+    ),
+  )
+    .map((t) => clean(typeof t === "string" ? t : String(t ?? "")))
     .filter(Boolean);
   f.card(
     "Technologies utilisées",
@@ -739,7 +681,7 @@ export async function generateWeeklyPdf(
   const last = sorted[sorted.length - 1];
   const plans = collect("tomorrowPlan");
   f.card(
-    "Objectifs de la semaine suivante",
+    "Objectifs de la semaine ",
     bulletItems(
       last && clean(last.tomorrowPlan)
         ? [clean(last.tomorrowPlan), ...plans.slice(0, -1)]

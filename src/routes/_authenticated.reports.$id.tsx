@@ -62,6 +62,7 @@ function ReportPage() {
   const [previewFile, setPreviewFile] = useState<Attachment | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const latestInput = useRef<ReportInput | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -78,7 +79,9 @@ function ReportPage() {
 
   const autoSave = useCallback(
     async (input: ReportInput) => {
-      await apiUpdateReport(id, input);
+      latestInput.current = input;
+      const saved = await apiUpdateReport(id, input);
+      setReport(saved);
     },
     [id],
   );
@@ -89,7 +92,9 @@ function ReportPage() {
   async function save(input: ReportInput) {
     setSaving(true);
     try {
-      setReport(await apiUpdateReport(id, input));
+      const saved = await apiUpdateReport(id, input);
+      setReport(saved);
+      latestInput.current = saved;
       toast.success("Rapport mis à jour");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erreur");
@@ -271,6 +276,11 @@ function ReportPage() {
         initial={report}
         onSubmit={save}
         onAutoSave={autoSave}
+        onChangeReport={(next) =>
+          setReport((previous) =>
+            previous ? { ...previous, ...next } : previous,
+          )
+        }
         saving={saving}
       />
     </div>

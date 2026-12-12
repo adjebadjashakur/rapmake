@@ -18,6 +18,7 @@ export function ReportForm({
   saving,
   onAutoSave,
   onDateChange,
+  onChangeReport,
   submitDisabled,
 }: {
   initial: ReportInput;
@@ -25,6 +26,7 @@ export function ReportForm({
   saving?: boolean;
   onAutoSave?: (report: ReportInput) => Promise<void>;
   onDateChange?: (date: string) => void;
+  onChangeReport?: (report: ReportInput) => void;
   submitDisabled?: boolean;
 }) {
   const [report, setReport] = useState<ReportInput>(initial);
@@ -45,8 +47,7 @@ export function ReportForm({
   }, []);
 
   useEffect(() => {
-    if (!onAutoSave || !dirty || report.status !== "brouillon" || saving)
-      return;
+    if (!onAutoSave || !dirty || saving) return;
     const snapshot = JSON.stringify(report);
     const timer = window.setTimeout(() => {
       setAutoSaveState("saving");
@@ -65,7 +66,9 @@ export function ReportForm({
   }, [report, dirty, onAutoSave, saving]);
 
   const set = <K extends keyof ReportInput>(key: K, value: ReportInput[K]) => {
-    setReport((prev) => ({ ...prev, [key]: value }));
+    const next = { ...latestReport.current, [key]: value };
+    setReport(next);
+    onChangeReport?.(next);
     setDirty(true);
     setAutoSaveState("idle");
     if (key === "reportDate") onDateChange?.(value as string);
@@ -92,11 +95,13 @@ export function ReportForm({
     setSelectedTemplateId(id);
     const template = templates.find((item) => item.id === id);
     if (!template) return;
-    setReport((previous) => ({
-      ...previous,
+    const next = {
+      ...latestReport.current,
       tasks: [...template.tasks],
       technologies: [...template.technologies],
-    }));
+    };
+    setReport(next);
+    onChangeReport?.(next);
     setDirty(true);
     setAutoSaveState("idle");
   }
@@ -296,7 +301,7 @@ export function ReportForm({
       </Card>
 
       <div className="sticky bottom-0 -mx-2 flex flex-wrap items-center gap-3 border-t bg-background/95 px-2 py-4 backdrop-blur">
-        {onAutoSave && report.status === "brouillon" && (
+        {onAutoSave && (
           <span
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
             role="status"
@@ -306,15 +311,15 @@ export function ReportForm({
               "Sauvegarde…"
             ) : autoSaveState === "saved" ? (
               <>
-                <Check className="h-3.5 w-3.5 text-success" /> Brouillon
-                sauvegardé
+                <Check className="h-3.5 w-3.5 text-success" /> Modifications
+                sauvegardées
               </>
             ) : autoSaveState === "error" ? (
               "Sauvegarde automatique échouée — enregistrez manuellement"
             ) : dirty ? (
               "Modifications en attente…"
             ) : (
-              "Brouillon sauvegardé automatiquement"
+              "Sauvegarde automatique active"
             )}
           </span>
         )}

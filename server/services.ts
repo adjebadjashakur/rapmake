@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, ilike, lte } from "drizzle-orm";
 
 import { getDb } from "./db/client";
+import { ensureSchema } from "./db/ensureSchema";
 import { attachments, profiles, reports } from "./db/schema";
 import type { Attachment, Profile, Report } from "./db/schema";
 import {
@@ -65,6 +66,7 @@ function pick(
 /* ------------------------------- Profil -------------------------------- */
 
 export async function getProfile(): Promise<Profile | null> {
+  await ensureSchema();
   const db = getDb();
   const rows = await db.select().from(profiles).limit(1);
   return rows[0] ?? null;
@@ -73,6 +75,7 @@ export async function getProfile(): Promise<Profile | null> {
 export async function saveProfile(
   data: Record<string, unknown>,
 ): Promise<Profile> {
+  await ensureSchema();
   const db = getDb();
   const values = pick(data, PROFILE_FIELDS);
   const existing = await getProfile();
@@ -99,6 +102,7 @@ export async function getReports(filters?: {
   from?: string;
   to?: string;
 }): Promise<Report[]> {
+  await ensureSchema();
   const db = getDb();
   const conditions = [];
 
@@ -115,6 +119,7 @@ export async function getReports(filters?: {
 }
 
 export async function getReport(id: string): Promise<Report | null> {
+  await ensureSchema();
   const db = getDb();
   const rows = await db
     .select()
@@ -127,6 +132,7 @@ export async function getReport(id: string): Promise<Report | null> {
 export async function getReportByDate(
   reportDate: string,
 ): Promise<Report | null> {
+  await ensureSchema();
   const db = getDb();
   const rows = await db
     .select()
@@ -140,6 +146,7 @@ export async function getReportByDate(
 export async function searchAttachmentReportIds(
   query: string,
 ): Promise<string[]> {
+  await ensureSchema();
   const term = query.trim();
   if (!term) return [];
   const db = getDb();
@@ -153,6 +160,7 @@ export async function searchAttachmentReportIds(
 export async function createReport(
   data: Record<string, unknown>,
 ): Promise<Report> {
+  await ensureSchema();
   const db = getDb();
   const values = pick(data, REPORT_FIELDS);
   const rows = await db
@@ -172,6 +180,7 @@ export async function updateReport(
   id: string,
   data: Record<string, unknown>,
 ): Promise<Report | null> {
+  await ensureSchema();
   const db = getDb();
   const values = pick(data, REPORT_FIELDS);
   if (Object.keys(values).length === 0) return getReport(id);
@@ -185,6 +194,7 @@ export async function updateReport(
 }
 
 export async function deleteReport(id: string): Promise<boolean> {
+  await ensureSchema();
   const db = getDb();
   // Les lignes `attachments` sont supprimées en cascade, mais pas les fichiers.
   const files = await db
@@ -201,6 +211,7 @@ export async function deleteReport(id: string): Promise<boolean> {
 /* ---------------------------- Pièces jointes ---------------------------- */
 
 export async function getAttachments(reportId: string): Promise<Attachment[]> {
+  await ensureSchema();
   const db = getDb();
   return db
     .select()
@@ -218,6 +229,7 @@ export async function uploadAttachment(
     size: number;
   },
 ): Promise<Attachment> {
+  await ensureSchema();
   if (!validateFileSize(file.size)) {
     throw new Error("Fichier trop volumineux");
   }
@@ -242,6 +254,7 @@ export async function uploadAttachment(
 }
 
 export async function deleteAttachment(id: string): Promise<boolean> {
+  await ensureSchema();
   const db = getDb();
   const rows = await db
     .select()
@@ -259,6 +272,7 @@ export async function downloadAttachment(id: string): Promise<{
   buffer: Buffer;
   attachment: Attachment;
 } | null> {
+  await ensureSchema();
   const db = getDb();
   const rows = await db
     .select()
@@ -277,6 +291,7 @@ export async function downloadAttachment(id: string): Promise<{
 /* --------------------------------- PDF --------------------------------- */
 
 export async function generateDailyPdfBuffer(reportId: string) {
+  await ensureSchema();
   const report = await getReport(reportId);
   if (!report) return null;
 
@@ -290,6 +305,7 @@ export async function generateDailyPdfBuffer(reportId: string) {
 }
 
 export async function createBackup() {
+  await ensureSchema();
   const profile = await getProfile();
   const dailyReports = await getReports();
   const reportsWithFiles = await Promise.all(
@@ -323,6 +339,7 @@ export async function generateWeeklyPdfBuffer(
   to: string,
   weekNo?: number,
 ) {
+  await ensureSchema();
   const reportList = await getReports({ from, to });
   const profile = await getProfile();
   const attachmentLists = await Promise.all(
