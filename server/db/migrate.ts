@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { getDb, getPool, closePool } from "./client";
 
@@ -15,6 +16,9 @@ export async function runMigrations() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   runMigrations().catch(() => process.exit(1));
 }
