@@ -96,6 +96,40 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     expect(updated.email).toBe("ada@example.test");
   });
 
+  it("enregistre les préférences d'apparence PDF du profil", async () => {
+    const pdfSettings = {
+      style: "ifnti" as const,
+      accentColor: "#1870d8",
+      secondaryColor: "#e04018",
+      alignment: "justify" as const,
+      layout: "editorial" as const,
+      fontFamily: "courier" as const,
+      coverTone: "light" as const,
+      logoSize: "large" as const,
+      watermarkText: "Brouillon interne",
+      footerText: "Journal de stage 2026",
+      showCover: true,
+      showToc: false,
+      showLogos: false,
+      showStageInfo: true,
+      showConfidentiality: false,
+      showVisa: true,
+      showFooter: true,
+      showPageNumbers: false,
+      showContact: false,
+    };
+    const saved = await services.saveProfile({
+      firstName: "Ada",
+      lastName: "Lovelace",
+      pdfSettings,
+    });
+    expect(saved.pdfSettings).toEqual(pdfSettings);
+
+    const updated = await services.saveProfile({ firstName: "Augusta" });
+    expect(updated.firstName).toBe("Augusta");
+    expect(updated.pdfSettings).toEqual(pdfSettings);
+  });
+
   it("gère les rapports, les doublons de date et les filtres", async () => {
     const first = await services.createReport(sampleReport());
     const second = await services.createReport(
@@ -190,10 +224,25 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       weeklyHours: 35,
       targetHours: 490,
       remotePolicy: "Télétravail possible 1 jour par semaine",
+      pdfSettings: {
+        style: "moderne",
+        accentColor: "#047857",
+        alignment: "center",
+        layout: "compact",
+        showCover: false,
+        showToc: true,
+        showLogos: false,
+        showStageInfo: true,
+        showConfidentiality: false,
+        showVisa: true,
+        showFooter: false,
+        showContact: false,
+      },
     });
     expect(savedProfile.school).toBe("Université de Paris");
     expect(savedProfile.weeklyHours).toBe(35);
     expect(savedProfile.targetHours).toBe(490);
+    expect(savedProfile.pdfSettings?.style).toBe("moderne");
 
     await services.uploadProfileLogo("school", {
       buffer: PNG_1X1,
@@ -251,6 +300,15 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
 
     const backup = await services.createBackup();
     expect(backup.formatVersion).toBe(3);
+    expect(backup.profile?.pdfSettings).toMatchObject({
+      style: "moderne",
+      accentColor: "#047857",
+      layout: "compact",
+      showCover: false,
+      showLogos: false,
+      showFooter: false,
+      showContact: false,
+    });
     expect(backup.templates).toHaveLength(1);
     expect(backup.reports).toHaveLength(2);
     expect(backup.logos.school?.contentBase64).toBe(PNG_1X1.toString("base64"));
@@ -314,6 +372,16 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     const restoredProfile = await services.getProfile();
     expect(restoredProfile?.firstName).toBe("Grace");
     expect(restoredProfile?.school).toBe("Université de Paris");
+    expect(restoredProfile?.pdfSettings).toMatchObject({
+      style: "moderne",
+      accentColor: "#047857",
+      alignment: "center",
+      layout: "compact",
+      showCover: false,
+      showLogos: false,
+      showFooter: false,
+      showContact: false,
+    });
     expect(restoredProfile?.companyLogo).toBeTruthy();
     expect(restoredProfile?.companyLogo).not.toBe(oldLogoPath);
     expect(storage.getFileBuffer(oldLogoPath ?? "")).toBeNull();

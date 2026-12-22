@@ -1,3 +1,5 @@
+import type { PdfSettings } from "./pdfSettings";
+
 /**
  * Client HTTP de l'API (voir `server/api/**`).
  * En dev, Vite proxifie `/api` vers le serveur Nitro (`npm run dev:api`).
@@ -56,6 +58,13 @@ export async function apiSaveProfile(profile: ProfileInput) {
   return fetchApi<Profile>("/profile", {
     method: "POST",
     body: JSON.stringify(profile),
+  });
+}
+
+export async function apiSavePdfSettings(settings: PdfSettings) {
+  return fetchApi<Profile>("/profile", {
+    method: "POST",
+    body: JSON.stringify({ pdfSettings: settings }),
   });
 }
 
@@ -374,6 +383,7 @@ export type Profile = {
   remotePolicy: string | null;
   companyLogo: string | null;
   schoolLogo: string | null;
+  pdfSettings: PdfSettings | null;
   createdAt: string;
   updatedAt: string;
 };

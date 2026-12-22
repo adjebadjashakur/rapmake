@@ -104,6 +104,7 @@ const PROFILE_FIELDS = [
   "weeklyHours",
   "targetHours",
   "remotePolicy",
+  "pdfSettings",
 ] as const;
 
 function pick(

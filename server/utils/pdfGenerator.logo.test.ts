@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Profile, Report } from "../db/schema";
+import { DEFAULT_PDF_SETTINGS } from "./pdfTheme";
 
 // PNG 1×1 RGB valide (compressé avec zlib), suffisant pour jsPDF.
 const PNG_1X1 = Buffer.from(
@@ -54,6 +55,7 @@ describe("PDF avec logos", () => {
       remotePolicy: null,
       companyLogo: company.relativePath,
       schoolLogo: school.relativePath,
+      pdfSettings: null,
       createdAt: new Date("2026-03-02T09:00:00Z"),
       updatedAt: new Date("2026-03-02T09:00:00Z"),
     } satisfies Profile;
@@ -92,5 +94,18 @@ describe("PDF avec logos", () => {
       [],
     );
     expect(broken.subarray(0, 5).toString()).toBe("%PDF-");
+
+    // Les logos peuvent être masqués depuis les préférences PDF.
+    const hidden = await pdf.generateDailyPdf(
+      report,
+      {
+        ...profile,
+        pdfSettings: { ...DEFAULT_PDF_SETTINGS, showLogos: false },
+      },
+      [],
+    );
+    const hiddenText = hidden.toString("latin1");
+    expect(hiddenText).not.toMatch(/\/Subtype \/Image/);
+    expect(hiddenText).toContain("Page 1 /");
   });
 });

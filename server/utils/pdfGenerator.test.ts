@@ -10,6 +10,7 @@ import {
   type SynthesisData,
 } from "./pdfGenerator";
 import { buildTimesheet } from "./stage";
+import { DEFAULT_PDF_SETTINGS, type PdfSettings } from "./pdfTheme";
 
 const profile = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -33,6 +34,7 @@ const profile = {
   remotePolicy: "Télétravail possible 1 jour par semaine",
   companyLogo: null,
   schoolLogo: null,
+  pdfSettings: null,
   createdAt: new Date("2026-03-02T09:00:00Z"),
   updatedAt: new Date("2026-03-02T09:00:00Z"),
 } satisfies Profile;
@@ -59,6 +61,58 @@ const report = {
 
 const attachments: Attachment[] = [];
 
+function profileWith(overrides: Partial<PdfSettings>): Profile {
+  return {
+    ...profile,
+    pdfSettings: { ...DEFAULT_PDF_SETTINGS, ...overrides },
+  };
+}
+
+const synthesisData: SynthesisData = {
+  from: null,
+  to: null,
+  reportCount: 1,
+  weeksCount: 1,
+  totalHours: 8.5,
+  tasks: [{ value: "Développement", count: 1 }],
+  technologies: [{ value: "TypeScript", count: 1 }],
+  difficulties: [{ date: "2026-03-02", text: "Configuration PDF" }],
+  solutions: [{ date: "2026-03-02", text: "Lecture de la documentation" }],
+  timeline: [
+    {
+      date: "2026-03-02",
+      keyUpdate: "Mise en place du générateur PDF",
+      summary: "Journée de développement.",
+    },
+  ],
+  documents: {
+    total: 1,
+    valide: 1,
+    enCours: 0,
+    aFaire: 0,
+    items: [
+      {
+        name: "Convention de stage",
+        category: "convention",
+        status: "valide",
+        dueDate: "2026-03-10",
+      },
+    ],
+  },
+  milestones: {
+    total: 1,
+    termines: 1,
+    items: [
+      {
+        title: "Premier livrable",
+        status: "termine",
+        progress: 100,
+        dueDate: "2026-04-01",
+      },
+    ],
+  },
+};
+
 function pdfText(buffer: Buffer): string {
   return buffer.toString("latin1");
 }
@@ -82,9 +136,184 @@ describe("génération PDF", () => {
     expect(text).toContain("Page 1 /");
     expect(text).toContain("LE STAGIAIRE");
     expect(text).toContain("Babbage");
+    expect(text).toContain("ada@example.test");
+    expect(text).toContain("..");
+    expect(text).not.toMatch(/Document généré le/);
     const totals = pageNumbers(text);
     expect(totals.length).toBeGreaterThanOrEqual(3);
     expect(new Set(totals).size).toBe(1);
+  });
+
+  it("masque les éléments désactivés dans le rapport journalier", async () => {
+    const buffer = await generateDailyPdf(
+      report,
+      profileWith({
+        showCover: false,
+        showToc: false,
+        showConfidentiality: false,
+        showVisa: false,
+        showFooter: false,
+        showPageNumbers: false,
+        showContact: false,
+        showStageInfo: false,
+      }),
+      attachments,
+    );
+    expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
+    const text = pdfText(buffer);
+    expect(text).not.toContain("RAPPORT DE STAGE");
+    expect(text).not.toContain("Sommaire");
+    expect(text).not.toContain("Document confidentiel");
+    expect(text).not.toContain("LE STAGIAIRE");
+    expect(text).not.toMatch(/Page \d+ \/ \d+/);
+    expect(text).not.toContain("ada@example.test");
+    expect(text).not.toContain("INFORMATIONS DU STAGE");
+    expect(text).toContain("Rapport journalier");
+    expect(text).toContain("DATE ET HORAIRES");
+    expect(text).toContain("MISE À JOUR CLÉ");
+  });
+
+  it("gère l'absence de page de garde tout en conservant le sommaire", async () => {
+    const buffer = await generateDailyPdf(
+      report,
+      profileWith({ showCover: false }),
+      attachments,
+    );
+    const text = pdfText(buffer);
+    expect(text).not.toContain("RAPPORT DE STAGE");
+    expect(text).toContain("Sommaire");
+    expect(text).toContain("Document confidentiel");
+    expect(text).toContain("Page 1 /");
+  });
+
+  it("applique les styles, couleurs, alignements et dispositions", async () => {
+    for (const style of [
+      "ifnti",
+      "classique",
+      "moderne",
+      "minimal",
+      "academique",
+    ] as const) {
+      const buffer = await generateDailyPdf(
+        report,
+        profileWith({
+          style,
+          accentColor: "#047857",
+          alignment: "center",
+          layout: "compact",
+        }),
+        attachments,
+      );
+      expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
+      const text = pdfText(buffer);
+      expect(text).toContain("Rapport journalier");
+      if (style === "academique") {
+        expect(text).toContain("Times");
+      } else {
+        expect(text).toContain("Helvetica");
+      }
+    }
+
+    const justified = await generateDailyPdf(
+      report,
+      profileWith({
+        style: "minimal",
+        alignment: "justify",
+        layout: "editorial",
+      }),
+      attachments,
+    );
+    expect(justified.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdfText(justified)).toContain("Sommaire");
+  });
+
+  it("applique les nouvelles options : police, filigrane, pied de page et numérotation", async () => {
+    const buffer = await generateDailyPdf(
+      report,
+      profileWith({
+        style: "ifnti",
+        fontFamily: "courier",
+        secondaryColor: "#0f766e",
+        watermarkText: "Brouillon interne",
+        footerText: "Journal de stage 2026",
+        showPageNumbers: false,
+      }),
+      attachments,
+    );
+    expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
+    const text = pdfText(buffer);
+    expect(text).toContain("Courier");
+    expect(text).toContain("BROUILLON INTERNE");
+    expect(text).toContain("Journal de stage 2026");
+    expect(text).not.toMatch(/Page \d+ \/ \d+/);
+    expect(text).toContain("Rapport journalier");
+
+    const numberedOnly = await generateDailyPdf(
+      report,
+      profileWith({
+        showFooter: false,
+        showPageNumbers: true,
+      }),
+      attachments,
+    );
+    const numberedText = pdfText(numberedOnly);
+    expect(numberedText).toContain("Page 1 /");
+    expect(numberedText).not.toContain("rapMake — Journal de stage");
+
+    const tone = await generateDailyPdf(
+      report,
+      profileWith({
+        style: "ifnti",
+        coverTone: "dark",
+        logoSize: "large",
+      }),
+      attachments,
+    );
+    expect(tone.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdfText(tone)).toContain("Rapport journalier");
+  });
+
+  it("applique les préférences aux autres documents PDF", async () => {
+    const themed = profileWith({
+      style: "moderne",
+      accentColor: "#047857",
+      showCover: false,
+      showToc: false,
+      showConfidentiality: false,
+      showVisa: false,
+      showFooter: false,
+      showPageNumbers: false,
+    });
+
+    const weekly = await generateWeeklyPdf(
+      [report],
+      themed,
+      "2026-03-02",
+      "2026-03-06",
+      1,
+      attachments,
+    );
+    const weeklyText = pdfText(weekly);
+    expect(weeklyText).toContain("Rapport hebdomadaire");
+    expect(weeklyText).not.toContain("Sommaire");
+    expect(weeklyText).not.toContain("Document confidentiel");
+    expect(weeklyText).not.toContain("LE STAGIAIRE");
+    expect(weeklyText).not.toMatch(/Page \d+ \/ \d+/);
+
+    const synthesis = await generateSynthesisPdf(synthesisData, themed);
+    const synthesisText = pdfText(synthesis);
+    expect(synthesisText).toContain("Bilan de stage");
+    expect(synthesisText).not.toContain("Sommaire");
+    expect(synthesisText).not.toContain("LE STAGIAIRE");
+    expect(synthesisText).not.toMatch(/Page \d+ \/ \d+/);
+
+    const timesheet = buildTimesheet("2026-03", [report], []);
+    const timesheetBuffer = await generateTimesheetPdf(timesheet, themed);
+    const timesheetText = pdfText(timesheetBuffer);
+    expect(timesheetText).toContain("Relev");
+    expect(timesheetText).not.toContain("Document confidentiel");
+    expect(timesheetText).not.toContain("LE STAGIAIRE");
+    expect(timesheetText).not.toMatch(/Page \d+ \/ \d+/);
   });
 
   it("gère un profil absent sans auteur codé en dur", async () => {
@@ -144,51 +373,7 @@ describe("génération PDF", () => {
   });
 
   it("produit un bilan de stage complet ou vide", async () => {
-    const data: SynthesisData = {
-      from: null,
-      to: null,
-      reportCount: 1,
-      weeksCount: 1,
-      totalHours: 8.5,
-      tasks: [{ value: "Développement", count: 1 }],
-      technologies: [{ value: "TypeScript", count: 1 }],
-      difficulties: [{ date: "2026-03-02", text: "Configuration PDF" }],
-      solutions: [{ date: "2026-03-02", text: "Lecture de la documentation" }],
-      timeline: [
-        {
-          date: "2026-03-02",
-          keyUpdate: "Mise en place du générateur PDF",
-          summary: "Journée de développement.",
-        },
-      ],
-      documents: {
-        total: 1,
-        valide: 1,
-        enCours: 0,
-        aFaire: 0,
-        items: [
-          {
-            name: "Convention de stage",
-            category: "convention",
-            status: "valide",
-            dueDate: "2026-03-10",
-          },
-        ],
-      },
-      milestones: {
-        total: 1,
-        termines: 1,
-        items: [
-          {
-            title: "Premier livrable",
-            status: "termine",
-            progress: 100,
-            dueDate: "2026-04-01",
-          },
-        ],
-      },
-    };
-    const buffer = await generateSynthesisPdf(data, profile);
+    const buffer = await generateSynthesisPdf(synthesisData, profile);
     expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
     const text = pdfText(buffer);
     expect(text).toContain("Bilan de stage");
@@ -199,7 +384,7 @@ describe("génération PDF", () => {
 
     const empty = await generateSynthesisPdf(
       {
-        ...data,
+        ...synthesisData,
         from: "2026-04-01",
         to: "2026-04-30",
         reportCount: 0,

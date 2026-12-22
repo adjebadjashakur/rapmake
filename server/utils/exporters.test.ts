@@ -26,6 +26,7 @@ const profile = {
   remotePolicy: "Télétravail possible 1 jour par semaine",
   companyLogo: null,
   schoolLogo: null,
+  pdfSettings: null,
   createdAt: new Date("2026-03-02T09:00:00Z"),
   updatedAt: new Date("2026-03-02T09:00:00Z"),
 } satisfies Profile;

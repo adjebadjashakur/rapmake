@@ -62,9 +62,18 @@ dans chaque document.
   objectif d'heures, politique de télétravail).
 - ⏱️ **Relevé mensuel d'heures** — jours ouvrés calculés depuis les rapports, télétravail,
   absences, congés et jours fériés, totaux mensuels et relevé PDF signable.
-- 📄 **PDF soignés** — rapports journalier (avec annexes) et hebdomadaire, relevé mensuel
-  et **bilan de stage** générés côté serveur avec jsPDF : page de garde, sommaire paginé,
-  en-têtes avec logos, pied de page, mention de confidentialité et blocs de visa.
+- 📄 **PDF soignés et personnalisables** — rapports journalier (avec annexes) et
+  hebdomadaire, relevé mensuel et **bilan de stage** générés côté serveur avec jsPDF :
+  page de garde, sommaire paginé, en-têtes avec logos, pied de page, mention de
+  confidentialité et blocs de visa. Une page dédiée **Apparence des PDF** dans la
+  navigation propose **5 styles** dont un modèle **IFNTI** inspiré du logo de
+  l'établissement (bleu, orange, gris et motifs géométriques), une palette principale
+  et secondaire personnalisable, le choix de la police (sans serif, serif, monospace),
+  l'alignement du texte (gauche, centré, justifié), la disposition (standard, compact,
+  éditorial), l'ambiance de la page de garde, la taille des logos, un filigrane, un
+  texte de pied de page et le masquage sélectif des informations (page de garde,
+  sommaire, logos, informations du stage, coordonnées, confidentialité, visas, pied de
+  page, numéros de page), avec un aperçu en direct réaliste et paginé.
 - 📦 **Exports complets** — journal Markdown, rapports CSV (UTF-8, `;`, compatible Excel)
   et archive ZIP (sauvegarde JSON, PDF journaliers et pièces jointes, relevés mensuels,
   bilan, dossier de stage, Markdown et CSV).
@@ -350,7 +359,10 @@ rapmake/
 │   ├── utils/
 │   │   ├── request.ts          # parseBody / parseQuery / parseValue (Zod → HTTP 400, 413)
 │   │   ├── pdfGenerator.ts     # PDF journaliers, hebdo, relevé et bilan (jsPDF)
+│   │   ├── pdfTheme.ts         # Styles, palette, options et résolution des préférences PDF
 │   │   ├── pdfGenerator.test.ts
+│   │   ├── pdfGenerator.logo.test.ts
+│   │   ├── pdfTheme.test.ts
 │   │   ├── stage.ts            # Relevé mensuel, heures, occurrences
 │   │   ├── exporters.ts        # Journal Markdown et CSV
 │   │   ├── zip.ts              # Archive ZIP sans dépendance externe
@@ -369,9 +381,10 @@ rapmake/
 │   │   ├── _authenticated.weekly.tsx
 │   │   ├── _authenticated.calendar.tsx
 │   │   ├── _authenticated.dossier.tsx        # Documents, jalons, relevé, exports
+│   │   ├── _authenticated.appearance.tsx     # Apparence des PDF et aperçu en direct
 │   │   └── _authenticated.settings.tsx       # Profil, logos, rappels, sauvegarde
-│   ├── components/             # ReportForm, ThemeToggle, BrandMark, Loader, ui/
-│   ├── lib/                    # api.ts, dates.ts, format.ts, stage.ts, reminders.ts, pwa.ts…
+│   ├── components/             # ReportForm, ThemeToggle, PdfAppearanceSettings, PdfPreview, BrandMark…
+│   ├── lib/                    # api.ts, dates.ts, format.ts, stage.ts, pdfSettings.ts, reminders.ts…
 │   ├── test/                   # Tests Vitest (jsdom) et setup
 │   ├── routeTree.gen.ts        # Arbre de routes généré automatiquement
 │   └── styles.css              # Design system Tailwind v4 (tokens oklch, dark)
@@ -391,17 +404,18 @@ rapmake/
 
 ## Routes de l'application
 
-| URL            | Page                                                              |
-| -------------- | ----------------------------------------------------------------- |
-| `/`            | Accueil et lancement vers le tableau de bord                      |
-| `/dashboard`   | Tableau de bord (progression, statistiques, rappels)              |
-| `/reports`     | Liste des rapports (filtres période, recherche, pagination)       |
-| `/reports/new` | Création d'un rapport journalier (modèles enregistrés)            |
-| `/reports/:id` | Édition d'un rapport, pièces jointes et export PDF                |
-| `/weekly`      | Rapports hebdomadaires et génération du PDF de la semaine         |
-| `/calendar`    | Calendrier mensuel des journées renseignées                       |
-| `/dossier`     | Dossier de stage : documents, jalons, relevé mensuel et exports   |
-| `/settings`    | Profil, logos, rappels, export et restauration de sauvegarde JSON |
+| URL            | Page                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `/`            | Accueil et lancement vers le tableau de bord                                            |
+| `/dashboard`   | Tableau de bord (progression, statistiques, rappels)                                    |
+| `/reports`     | Liste des rapports (filtres période, recherche, pagination)                             |
+| `/reports/new` | Création d'un rapport journalier (modèles enregistrés)                                  |
+| `/reports/:id` | Édition d'un rapport, pièces jointes et export PDF                                      |
+| `/weekly`      | Rapports hebdomadaires et génération du PDF de la semaine                               |
+| `/calendar`    | Calendrier mensuel des journées renseignées                                             |
+| `/dossier`     | Dossier de stage : documents, jalons, relevé mensuel et exports                         |
+| `/appearance`  | Apparence des PDF : styles, couleurs, police, mise en page, options et aperçu en direct |
+| `/settings`    | Profil, logos, rappels, export et restauration de sauvegarde JSON                       |
 
 ---
 
@@ -424,53 +438,53 @@ route) sont validées par **Zod** et les erreurs API partagent un format homogè
 Les réponses API sont marquées `Cache-Control: no-store`. Les erreurs `5xx` ne divulguent
 pas de détail interne.
 
-| Méthode  | Route                                       | Description                                                                                         |
-| -------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `GET`    | `/api/health`                               | État de l'API et de la base (`status`, `database`, `timestamp`)                                     |
-| `GET`    | `/api/profile`                              | Profil du stagiaire (créé vide au premier démarrage)                                                |
-| `POST`   | `/api/profile`                              | Crée ou met à jour le profil (établissement, formation, tuteurs, heures, télétravail…)              |
-| `GET`    | `/api/profile/logo/:kind`                   | Logo `school` ou `company` (`image/png` ou `image/jpeg`, `404` si absent)                           |
-| `POST`   | `/api/profile/logo/:kind`                   | Ajoute ou remplace un logo (`multipart`, champ `file`, PNG/JPEG 2 Mo max, `415`/`413`)              |
-| `DELETE` | `/api/profile/logo/:kind`                   | Supprime un logo (base + fichier)                                                                   |
-| `GET`    | `/api/reports`                              | Liste triée par date décroissante — filtres optionnels `?from=&to=&status=&q=`                      |
-| `POST`   | `/api/reports`                              | Crée un rapport — `reportDate` obligatoire (`YYYY-MM-DD`), `409` si la date existe déjà             |
-| `GET`    | `/api/reports/:id`                          | Détail d'un rapport (`404` si introuvable)                                                          |
-| `PUT`    | `/api/reports/:id`                          | Met à jour un rapport — vérifie l'unicité de la date (`409`)                                        |
-| `DELETE` | `/api/reports/:id`                          | Supprime le rapport, ses pièces jointes (base + fichiers)                                           |
-| `GET`    | `/api/reports/by-date/:date`                | Rapport correspondant à une date (`400` si format invalide)                                         |
-| `GET`    | `/api/reports/:id/attachments`              | Liste des pièces jointes d'un rapport                                                               |
-| `POST`   | `/api/reports/:id/attachments`              | Ajoute une pièce jointe (`multipart/form-data`, champ `file`) — `415` type refusé, `413` trop lourd |
-| `GET`    | `/api/attachments/:id/download`             | Télécharge le fichier original                                                                      |
-| `GET`    | `/api/attachments/:id/preview`              | Aperçu `inline` (images, PDF) — `415` pour les autres types                                         |
-| `GET`    | `/api/attachments/search?q=...`             | Recherche par nom de fichier → identifiants de rapports                                             |
-| `DELETE` | `/api/attachments/:id`                      | Supprime la pièce jointe (base + fichier)                                                           |
-| `GET`    | `/api/templates`                            | Liste des modèles de rapports enregistrés                                                           |
-| `POST`   | `/api/templates`                            | Crée un modèle (`name` obligatoire, `tasks`, `technologies`)                                        |
-| `DELETE` | `/api/templates/:id`                        | Supprime un modèle (`404` si introuvable)                                                           |
-| `GET`    | `/api/stage/documents`                      | Documents administratifs triés par échéance                                                         |
-| `POST`   | `/api/stage/documents`                      | Crée un document (`name` obligatoire, catégorie, statut, échéance, notes)                           |
-| `PUT`    | `/api/stage/documents/:id`                  | Met à jour un document (`404` si introuvable)                                                       |
-| `DELETE` | `/api/stage/documents/:id`                  | Supprime un document et son fichier éventuel                                                        |
-| `GET`    | `/api/stage/documents/:id/file`             | Télécharge le fichier joint (`?preview=true` pour `inline`)                                         |
-| `POST`   | `/api/stage/documents/:id/file`             | Joint un fichier (`multipart`, champ `file`, allowlist, 10 Mo max)                                  |
-| `DELETE` | `/api/stage/documents/:id/file`             | Détache le fichier d'un document                                                                    |
-| `GET`    | `/api/stage/milestones`                     | Jalons et livrables triés par échéance                                                              |
-| `POST`   | `/api/stage/milestones`                     | Crée un jalon (`title` obligatoire, échéance, statut, progression 0–100)                            |
-| `PUT`    | `/api/stage/milestones/:id`                 | Met à jour un jalon                                                                                 |
-| `DELETE` | `/api/stage/milestones/:id`                 | Supprime un jalon                                                                                   |
-| `GET`    | `/api/stage/days?from=&to=`                 | Journées particulières (télétravail, absence, congé, férié)                                         |
-| `POST`   | `/api/stage/days`                           | Enregistre ou met à jour une journée (`dayDate`, `kind`, `note`)                                    |
-| `DELETE` | `/api/stage/days/:date`                     | Supprime une journée particulière                                                                   |
-| `GET`    | `/api/stage/timesheet?month=AAAA-MM`        | Relevé mensuel calculé (jours ouvrés, statuts, heures, totaux)                                      |
-| `GET`    | `/api/pdf/daily/:id`                        | PDF du rapport journalier (`?preview=true` pour l'affichage inline)                                 |
-| `GET`    | `/api/pdf/weekly?from=&to=&weekNo=`         | PDF hebdomadaire — `from` et `to` obligatoires, `weekNo` optionnel                                  |
-| `GET`    | `/api/pdf/timesheet?month=AAAA-MM`          | Relevé mensuel d'heures PDF (`?preview=true`) — page de garde, tableau, totaux et visas             |
-| `GET`    | `/api/pdf/synthesis?from=&to=`              | Bilan de stage PDF (`?preview=true`), période optionnelle                                           |
-| `GET`    | `/api/export/markdown?from=&to=&status=&q=` | Journal de stage Markdown (mêmes filtres que les rapports)                                          |
-| `GET`    | `/api/export/csv?from=&to=&status=&q=`      | Rapports journaliers CSV (UTF-8 BOM, `;`, compatible Excel)                                         |
-| `GET`    | `/api/export/zip?from=&to=&status=&q=`      | Archive ZIP complète (sauvegarde, PDF, pièces jointes, relevés, bilan, MD/CSV)                      |
-| `GET`    | `/api/backup`                               | Export JSON v3 (profil, logos, rapports, pièces jointes base64, modèles, dossier de stage)          |
-| `POST`   | `/api/backup/restore`                       | Restaure une sauvegarde (v1/v2/v3) de façon transactionnelle (corps max 100 Mo, `413` au-delà)      |
+| Méthode  | Route                                       | Description                                                                                          |
+| -------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/health`                               | État de l'API et de la base (`status`, `database`, `timestamp`)                                      |
+| `GET`    | `/api/profile`                              | Profil du stagiaire (créé vide au premier démarrage)                                                 |
+| `POST`   | `/api/profile`                              | Crée ou met à jour le profil (établissement, formation, tuteurs, heures, télétravail, `pdfSettings`) |
+| `GET`    | `/api/profile/logo/:kind`                   | Logo `school` ou `company` (`image/png` ou `image/jpeg`, `404` si absent)                            |
+| `POST`   | `/api/profile/logo/:kind`                   | Ajoute ou remplace un logo (`multipart`, champ `file`, PNG/JPEG 2 Mo max, `415`/`413`)               |
+| `DELETE` | `/api/profile/logo/:kind`                   | Supprime un logo (base + fichier)                                                                    |
+| `GET`    | `/api/reports`                              | Liste triée par date décroissante — filtres optionnels `?from=&to=&status=&q=`                       |
+| `POST`   | `/api/reports`                              | Crée un rapport — `reportDate` obligatoire (`YYYY-MM-DD`), `409` si la date existe déjà              |
+| `GET`    | `/api/reports/:id`                          | Détail d'un rapport (`404` si introuvable)                                                           |
+| `PUT`    | `/api/reports/:id`                          | Met à jour un rapport — vérifie l'unicité de la date (`409`)                                         |
+| `DELETE` | `/api/reports/:id`                          | Supprime le rapport, ses pièces jointes (base + fichiers)                                            |
+| `GET`    | `/api/reports/by-date/:date`                | Rapport correspondant à une date (`400` si format invalide)                                          |
+| `GET`    | `/api/reports/:id/attachments`              | Liste des pièces jointes d'un rapport                                                                |
+| `POST`   | `/api/reports/:id/attachments`              | Ajoute une pièce jointe (`multipart/form-data`, champ `file`) — `415` type refusé, `413` trop lourd  |
+| `GET`    | `/api/attachments/:id/download`             | Télécharge le fichier original                                                                       |
+| `GET`    | `/api/attachments/:id/preview`              | Aperçu `inline` (images, PDF) — `415` pour les autres types                                          |
+| `GET`    | `/api/attachments/search?q=...`             | Recherche par nom de fichier → identifiants de rapports                                              |
+| `DELETE` | `/api/attachments/:id`                      | Supprime la pièce jointe (base + fichier)                                                            |
+| `GET`    | `/api/templates`                            | Liste des modèles de rapports enregistrés                                                            |
+| `POST`   | `/api/templates`                            | Crée un modèle (`name` obligatoire, `tasks`, `technologies`)                                         |
+| `DELETE` | `/api/templates/:id`                        | Supprime un modèle (`404` si introuvable)                                                            |
+| `GET`    | `/api/stage/documents`                      | Documents administratifs triés par échéance                                                          |
+| `POST`   | `/api/stage/documents`                      | Crée un document (`name` obligatoire, catégorie, statut, échéance, notes)                            |
+| `PUT`    | `/api/stage/documents/:id`                  | Met à jour un document (`404` si introuvable)                                                        |
+| `DELETE` | `/api/stage/documents/:id`                  | Supprime un document et son fichier éventuel                                                         |
+| `GET`    | `/api/stage/documents/:id/file`             | Télécharge le fichier joint (`?preview=true` pour `inline`)                                          |
+| `POST`   | `/api/stage/documents/:id/file`             | Joint un fichier (`multipart`, champ `file`, allowlist, 10 Mo max)                                   |
+| `DELETE` | `/api/stage/documents/:id/file`             | Détache le fichier d'un document                                                                     |
+| `GET`    | `/api/stage/milestones`                     | Jalons et livrables triés par échéance                                                               |
+| `POST`   | `/api/stage/milestones`                     | Crée un jalon (`title` obligatoire, échéance, statut, progression 0–100)                             |
+| `PUT`    | `/api/stage/milestones/:id`                 | Met à jour un jalon                                                                                  |
+| `DELETE` | `/api/stage/milestones/:id`                 | Supprime un jalon                                                                                    |
+| `GET`    | `/api/stage/days?from=&to=`                 | Journées particulières (télétravail, absence, congé, férié)                                          |
+| `POST`   | `/api/stage/days`                           | Enregistre ou met à jour une journée (`dayDate`, `kind`, `note`)                                     |
+| `DELETE` | `/api/stage/days/:date`                     | Supprime une journée particulière                                                                    |
+| `GET`    | `/api/stage/timesheet?month=AAAA-MM`        | Relevé mensuel calculé (jours ouvrés, statuts, heures, totaux)                                       |
+| `GET`    | `/api/pdf/daily/:id`                        | PDF du rapport journalier (`?preview=true` pour l'affichage inline)                                  |
+| `GET`    | `/api/pdf/weekly?from=&to=&weekNo=`         | PDF hebdomadaire — `from` et `to` obligatoires, `weekNo` optionnel                                   |
+| `GET`    | `/api/pdf/timesheet?month=AAAA-MM`          | Relevé mensuel d'heures PDF (`?preview=true`) — page de garde, tableau, totaux et visas              |
+| `GET`    | `/api/pdf/synthesis?from=&to=`              | Bilan de stage PDF (`?preview=true`), période optionnelle                                            |
+| `GET`    | `/api/export/markdown?from=&to=&status=&q=` | Journal de stage Markdown (mêmes filtres que les rapports)                                           |
+| `GET`    | `/api/export/csv?from=&to=&status=&q=`      | Rapports journaliers CSV (UTF-8 BOM, `;`, compatible Excel)                                          |
+| `GET`    | `/api/export/zip?from=&to=&status=&q=`      | Archive ZIP complète (sauvegarde, PDF, pièces jointes, relevés, bilan, MD/CSV)                       |
+| `GET`    | `/api/backup`                               | Export JSON v3 (profil, logos, rapports, pièces jointes base64, modèles, dossier de stage)           |
+| `POST`   | `/api/backup/restore`                       | Restaure une sauvegarde (v1/v2/v3) de façon transactionnelle (corps max 100 Mo, `413` au-delà)       |
 
 > **Sécurité des fichiers** : seules les extensions usuelles sont acceptées (images sans
 > SVG, PDF, bureautique, texte, CSV/JSON/MD, ZIP). Les fichiers HTML/JS/SVG sont refusés
@@ -625,18 +639,19 @@ npm run build       # Build de production — .output/
 Les tests sont répartis entre le front (environnement `jsdom`) et le serveur
 (environnement `node`, directives `// @vitest-environment node`) :
 
-| Suite                                 | Couverture                                                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `src/test/app-routing.test.tsx`       | Routage : `/` et `/dossier` correspondent à des pages valides                                                |
-| `src/components/ThemeToggle.test.tsx` | Bascule clair/sombre, persistance `localStorage`                                                             |
-| `src/lib/stage.test.ts`               | Heures, progression, synthèse des documents et jalons, échéances dépassées                                   |
-| `server/validation.test.ts`           | Schémas Zod (dates, rapports, profil étendu, stage, sauvegarde v3) et helpers HTTP                           |
-| `server/storage/fileStorage.test.ts`  | Allowlist extensions/MIME, logos PNG/JPEG, taille, anti-traversée, unicité des noms                          |
-| `server/utils/stage.test.ts`          | Relevé mensuel : rapports, télétravail, absences, jours hors mois, totaux                                    |
-| `server/utils/zip.test.ts`            | Archive ZIP : en-têtes, noms UTF-8, dédoublonnage, stockage brut/deflate                                     |
-| `server/utils/exporters.test.ts`      | Journal Markdown et CSV (BOM, séparateur `;`, échappement)                                                   |
-| `server/utils/pdfGenerator*.test.ts`  | PDF journalier/hebdo/relevé/bilan, page de garde, sommaire, visas, logos, profil absent                      |
-| `server/services.integration.test.ts` | Services PostgreSQL : profil, logos, rapports, modèles, PJ, dossier de stage, relevé, exports, sauvegarde v3 |
+| Suite                                 | Couverture                                                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `src/test/app-routing.test.tsx`       | Routage : `/`, `/dossier` et `/appearance` correspondent à des pages valides                                       |
+| `src/components/ThemeToggle.test.tsx` | Bascule clair/sombre, persistance `localStorage`                                                                   |
+| `src/lib/stage.test.ts`               | Heures, progression, synthèse des documents et jalons, échéances dépassées                                         |
+| `server/validation.test.ts`           | Schémas Zod (dates, rapports, profil étendu, préférences PDF, stage, sauvegarde v3) et helpers HTTP                |
+| `server/storage/fileStorage.test.ts`  | Allowlist extensions/MIME, logos PNG/JPEG, taille, anti-traversée, unicité des noms                                |
+| `server/utils/stage.test.ts`          | Relevé mensuel : rapports, télétravail, absences, jours hors mois, totaux                                          |
+| `server/utils/zip.test.ts`            | Archive ZIP : en-têtes, noms UTF-8, dédoublonnage, stockage brut/deflate                                           |
+| `server/utils/exporters.test.ts`      | Journal Markdown et CSV (BOM, séparateur `;`, échappement)                                                         |
+| `server/utils/pdfGenerator*.test.ts`  | PDF journalier/hebdo/relevé/bilan, page de garde, sommaire, visas, logos, styles (dont IFNTI), options d'affichage |
+| `server/utils/pdfTheme.test.ts`       | Valeurs par défaut, modèle IFNTI, normalisation, couleurs hexadécimales, contraste et palettes                     |
+| `server/services.integration.test.ts` | Services PostgreSQL : profil, préférences PDF, logos, rapports, modèles, PJ, stage, exports, sauvegarde v3         |
 
 La suite d'intégration (`services.integration.test.ts`) est **ignorée par défaut** pour
 que `npm test` fonctionne sans base. Pour l'exécuter, créez une base dédiée et définissez

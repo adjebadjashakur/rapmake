@@ -1,5 +1,18 @@
 import { z } from "zod";
 
+import {
+  PDF_ALIGNMENTS,
+  PDF_COVER_TONES,
+  PDF_FONTS,
+  PDF_FOOTER_TEXT_MAX_LENGTH,
+  PDF_HEX_COLOR_RE,
+  PDF_LAYOUTS,
+  PDF_LOGO_SIZES,
+  PDF_STYLES,
+  PDF_WATERMARK_MAX_LENGTH,
+  resolvePdfSettings,
+} from "./utils/pdfTheme";
+
 /**
  * Schémas de validation partagés par les routes API (`server/api/**`).
  * Les erreurs sont converties en HTTP 400 par `parseBody` / `parseQuery`
@@ -168,6 +181,77 @@ export const attachmentsSearchQuerySchema = z.object({
 
 /* -------------------------------- Profil -------------------------------- */
 
+const pdfHexColor = (label: string) =>
+  z
+    .string({ error: `${label} : texte attendu` })
+    .trim()
+    .regex(PDF_HEX_COLOR_RE, `${label} invalide (format #RRGGBB)`)
+    .transform((value) => value.toLowerCase());
+
+export const pdfSettingsSchema = z
+  .object({
+    style: z
+      .enum(PDF_STYLES, { error: "Style de PDF invalide" })
+      .default("classique"),
+    accentColor: pdfHexColor("Couleur d'accent").optional(),
+    secondaryColor: pdfHexColor("Couleur secondaire").optional(),
+    alignment: z
+      .enum(PDF_ALIGNMENTS, { error: "Alignement de PDF invalide" })
+      .default("left"),
+    layout: z
+      .enum(PDF_LAYOUTS, { error: "Disposition de PDF invalide" })
+      .default("standard"),
+    fontFamily: z
+      .enum(PDF_FONTS, { error: "Police de PDF invalide" })
+      .optional(),
+    coverTone: z
+      .enum(PDF_COVER_TONES, { error: "Ambiance de couverture invalide" })
+      .default("auto"),
+    logoSize: z
+      .enum(PDF_LOGO_SIZES, { error: "Taille de logo invalide" })
+      .default("medium"),
+    watermarkText: z
+      .string({ error: "Filigrane : texte attendu" })
+      .trim()
+      .max(
+        PDF_WATERMARK_MAX_LENGTH,
+        `Filigrane : ${PDF_WATERMARK_MAX_LENGTH} caractères maximum`,
+      )
+      .default(""),
+    footerText: z
+      .string({ error: "Texte de pied de page : texte attendu" })
+      .trim()
+      .max(
+        PDF_FOOTER_TEXT_MAX_LENGTH,
+        `Texte de pied de page : ${PDF_FOOTER_TEXT_MAX_LENGTH} caractères maximum`,
+      )
+      .default(""),
+    showCover: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .default(true),
+    showToc: z.boolean({ error: "Option d'affichage invalide" }).default(true),
+    showLogos: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .default(true),
+    showStageInfo: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .default(true),
+    showConfidentiality: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .default(true),
+    showVisa: z.boolean({ error: "Option d'affichage invalide" }).default(true),
+    showFooter: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .default(true),
+    showPageNumbers: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .optional(),
+    showContact: z
+      .boolean({ error: "Option d'affichage invalide" })
+      .default(true),
+  })
+  .transform((value) => resolvePdfSettings(value));
+
 const profileShape = {
   firstName: z
     .string({ error: "Prénom : texte attendu" })
@@ -204,6 +288,7 @@ const profileShape = {
   weeklyHours: optionalNullableInt("Durée hebdomadaire", 1, 80, " h"),
   targetHours: optionalNullableInt("Objectif d'heures", 1, 5000, " h"),
   remotePolicy: optionalNullableText(500, "Politique de télétravail"),
+  pdfSettings: pdfSettingsSchema.nullish().optional(),
 };
 
 export const profileSchema = z

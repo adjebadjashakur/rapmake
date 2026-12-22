@@ -166,6 +166,139 @@ describe("profil et sauvegarde", () => {
     expect(profileSchema.safeParse({ weeklyHours: "35" }).success).toBe(false);
   });
 
+  it("valide les préférences d'apparence PDF", () => {
+    const profile = profileSchema.parse({
+      pdfSettings: {
+        style: "moderne",
+        accentColor: "#AABBCC",
+        secondaryColor: "#FF8800",
+        alignment: "justify",
+        layout: "compact",
+        fontFamily: "courier",
+        coverTone: "dark",
+        logoSize: "large",
+        watermarkText: "  Brouillon  ",
+        footerText: "  Journal de stage  ",
+        showCover: false,
+        showToc: false,
+        showLogos: false,
+        showStageInfo: false,
+        showConfidentiality: false,
+        showVisa: false,
+        showFooter: false,
+        showPageNumbers: false,
+        showContact: false,
+      },
+    });
+    expect(profile.pdfSettings).toEqual({
+      style: "moderne",
+      accentColor: "#aabbcc",
+      secondaryColor: "#ff8800",
+      alignment: "justify",
+      layout: "compact",
+      fontFamily: "courier",
+      coverTone: "dark",
+      logoSize: "large",
+      watermarkText: "Brouillon",
+      footerText: "Journal de stage",
+      showCover: false,
+      showToc: false,
+      showLogos: false,
+      showStageInfo: false,
+      showConfidentiality: false,
+      showVisa: false,
+      showFooter: false,
+      showPageNumbers: false,
+      showContact: false,
+    });
+
+    const defaults = profileSchema.parse({
+      pdfSettings: { style: "minimal" },
+    });
+    expect(defaults.pdfSettings).toEqual({
+      style: "minimal",
+      accentColor: "#334155",
+      secondaryColor: "#64748b",
+      alignment: "left",
+      layout: "standard",
+      fontFamily: "helvetica",
+      coverTone: "auto",
+      logoSize: "medium",
+      watermarkText: "",
+      footerText: "",
+      showCover: true,
+      showToc: true,
+      showLogos: true,
+      showStageInfo: true,
+      showConfidentiality: true,
+      showVisa: true,
+      showFooter: true,
+      showPageNumbers: true,
+      showContact: true,
+    });
+    expect(profileSchema.parse({ pdfSettings: null }).pdfSettings).toBeNull();
+
+    const ifnti = profileSchema.parse({
+      pdfSettings: { style: "ifnti" },
+    });
+    expect(ifnti.pdfSettings).toMatchObject({
+      style: "ifnti",
+      accentColor: "#1870d8",
+      secondaryColor: "#e04018",
+      fontFamily: "helvetica",
+    });
+
+    const invalidColor = profileSchema.safeParse({
+      pdfSettings: { accentColor: "bleu" },
+    });
+    expect(invalidColor.success).toBe(false);
+    expect(invalidColor.error?.issues[0]?.message).toMatch(
+      /Couleur d'accent invalide/,
+    );
+    const invalidSecondary = profileSchema.safeParse({
+      pdfSettings: { secondaryColor: "orange" },
+    });
+    expect(invalidSecondary.success).toBe(false);
+    expect(invalidSecondary.error?.issues[0]?.message).toMatch(
+      /Couleur secondaire invalide/,
+    );
+    expect(
+      profileSchema.safeParse({ pdfSettings: { style: "flashy" } }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { alignment: "right" } }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { layout: "large" } }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { fontFamily: "comic" } }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { coverTone: "neon" } }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { logoSize: "geant" } }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({
+        pdfSettings: { watermarkText: "x".repeat(41) },
+      }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({
+        pdfSettings: { footerText: "x".repeat(91) },
+      }).success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { showPageNumbers: "oui" } })
+        .success,
+    ).toBe(false);
+    expect(
+      profileSchema.safeParse({ pdfSettings: { showCover: "oui" } }).success,
+    ).toBe(false);
+  });
+
   it("valide une sauvegarde rapMake", () => {
     const backup = backupRestoreSchema.parse({
       application: "rapMake",
@@ -196,7 +329,11 @@ describe("profil et sauvegarde", () => {
     const backup = backupRestoreSchema.parse({
       application: "rapMake",
       formatVersion: 3,
-      profile: { firstName: "Ada", school: "Université de Paris" },
+      profile: {
+        firstName: "Ada",
+        school: "Université de Paris",
+        pdfSettings: { style: "academique", accentColor: "#7F1D1D" },
+      },
       logos: {
         company: {
           fileName: "logo.png",
@@ -223,6 +360,11 @@ describe("profil et sauvegarde", () => {
       stageDays: [{ dayDate: "2026-03-06", kind: "conge" }],
     });
     expect(backup.logos?.company?.fileName).toBe("logo.png");
+    expect(backup.profile?.pdfSettings).toMatchObject({
+      style: "academique",
+      accentColor: "#7f1d1d",
+      showCover: true,
+    });
     expect(backup.stageDocuments[0]).toMatchObject({
       category: "convention",
       status: "valide",

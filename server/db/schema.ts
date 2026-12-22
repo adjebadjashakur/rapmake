@@ -11,6 +11,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
+import type { PdfSettings } from "../utils/pdfTheme";
 
 export const profiles = pgTable("profiles", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -34,6 +35,7 @@ export const profiles = pgTable("profiles", {
   remotePolicy: text("remote_policy"),
   companyLogo: varchar("company_logo", { length: 500 }),
   schoolLogo: varchar("school_logo", { length: 500 }),
+  pdfSettings: jsonb("pdf_settings").$type<PdfSettings>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

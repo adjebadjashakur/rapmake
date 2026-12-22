@@ -12,6 +12,7 @@ import {
   Flag,
   GraduationCap,
   ListChecks,
+  Palette,
   Plus,
   Trash2,
   Upload,
@@ -1187,6 +1188,11 @@ function DossierPage() {
             >
               <Eye className="h-4 w-4" /> Aperçu du bilan
             </a>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/appearance">
+              <Palette className="h-4 w-4" /> Personnaliser l'apparence des PDF
+            </Link>
           </Button>
           <Button variant="outline" size="sm" asChild>
             <a href={apiBackupUrl()} download>

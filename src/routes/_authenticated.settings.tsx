@@ -144,8 +144,17 @@ function SettingsPage() {
     }
   }, []);
 
+  const dateRangeError =
+    form["startDate"] && form["endDate"] && form["startDate"] > form["endDate"]
+      ? "La date de fin doit être postérieure ou égale à la date de début."
+      : null;
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (dateRangeError) {
+      toast.error(dateRangeError);
+      return;
+    }
     setSaving(true);
     writeReminderSettings(reminders);
     try {
@@ -291,11 +300,29 @@ function SettingsPage() {
               id={key}
               type={type ?? "text"}
               min={
-                key === "weeklyHours" || key === "targetHours" ? 1 : undefined
+                key === "endDate"
+                  ? form["startDate"] || undefined
+                  : key === "weeklyHours" || key === "targetHours"
+                    ? 1
+                    : undefined
+              }
+              aria-invalid={key === "endDate" && Boolean(dateRangeError)}
+              aria-describedby={
+                key === "endDate" && dateRangeError
+                  ? "endDate-error"
+                  : undefined
               }
               value={form[key] ?? ""}
               onChange={set(key)}
             />
+            {key === "endDate" && dateRangeError && (
+              <p
+                id="endDate-error"
+                className="text-sm font-medium text-destructive"
+              >
+                {dateRangeError}
+              </p>
+            )}
           </div>
         ))}
         {TEXT_FIELDS.map((field) => (

@@ -6,6 +6,7 @@ import {
   CalendarRange,
   CalendarDays,
   GraduationCap,
+  Palette,
   Settings,
   Plus,
 } from "lucide-react";
@@ -44,6 +45,12 @@ const NAV = [
     label: "Dossier de stage",
     short: "Dossier",
     icon: GraduationCap,
+  },
+  {
+    to: "/appearance",
+    label: "Apparence des PDF",
+    short: "PDF",
+    icon: Palette,
   },
   { to: "/settings", label: "Paramètres", short: "Réglages", icon: Settings },
 ] as const;
@@ -138,7 +145,7 @@ function Layout() {
         </header>
         <nav
           aria-label="Navigation principale"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-2 shadow-[0_-8px_30px_-20px_rgba(15,23,42,0.3)] backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-2 shadow-[0_-8px_30px_-20px_rgba(15,23,42,0.3)] backdrop-blur-xl md:hidden"
         >
           {NAV.map((item) => (
             <Link
