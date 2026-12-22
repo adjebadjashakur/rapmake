@@ -8,6 +8,20 @@
       "when": 1797892284515,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797895086504,
+      "tag": "0001_templates_and_unique_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797898421377,
+      "tag": "0002_stage_dossier",
+      "breakpoints": true
     }
   ]
 }

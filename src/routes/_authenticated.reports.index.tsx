@@ -43,19 +43,37 @@ function ReportsList() {
   const [reports, setReports] = useState<DailyReport[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<ReportStatus | "all">("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [attachmentMatches, setAttachmentMatches] = useState<Set<string>>(
     new Set(),
   );
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     apiGetReports()
-      .then(setReports)
-      .catch((error) =>
-        toast.error(error instanceof Error ? error.message : "Erreur"),
-      )
-      .finally(() => setLoading(false));
+      .then((items) => {
+        if (active) setReports(items);
+      })
+      .catch((error) => {
+        if (active) {
+          toast.error(error instanceof Error ? error.message : "Erreur");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, status, from, to]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -83,6 +101,8 @@ function ReportsList() {
     () =>
       reports.filter((report) => {
         if (status !== "all" && report.status !== status) return false;
+        if (from && report.reportDate < from) return false;
+        if (to && report.reportDate > to) return false;
         if (!query) return true;
         const haystack = [
           report.reportDate,
@@ -101,7 +121,15 @@ function ReportsList() {
           attachmentMatches.has(report.id)
         );
       }),
-    [reports, status, query, attachmentMatches],
+    [reports, status, from, to, query, attachmentMatches],
+  );
+
+  const PAGE_SIZE = 10;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const paged = filtered.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
   );
 
   if (loading) return <Loader />;
@@ -150,22 +178,64 @@ function ReportsList() {
             résultat{filtered.length > 1 ? "s" : ""} sur {reports.length}
           </span>
         </div>
-        <div
-          className="flex gap-1 overflow-x-auto rounded-xl bg-muted/70 p-1"
-          role="group"
-          aria-label="Filtrer par statut"
-        >
-          {filters.map((filter) => (
-            <button
-              key={filter.value}
-              type="button"
-              onClick={() => setStatus(filter.value)}
-              aria-pressed={status === filter.value}
-              className={`shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition-all sm:px-4 ${status === filter.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {filter.label}
-            </button>
-          ))}
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div
+            className="flex gap-1 overflow-x-auto rounded-xl bg-muted/70 p-1"
+            role="group"
+            aria-label="Filtrer par statut"
+          >
+            {filters.map((filter) => (
+              <button
+                key={filter.value}
+                type="button"
+                onClick={() => setStatus(filter.value)}
+                aria-pressed={status === filter.value}
+                className={`shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition-all sm:px-4 ${status === filter.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs font-semibold text-muted-foreground">
+              Du
+              <Input
+                type="date"
+                aria-label="Date de début"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => setFrom(event.target.value)}
+                className="mt-1 h-10 w-36"
+              />
+            </label>
+            <label className="text-xs font-semibold text-muted-foreground">
+              Au
+              <Input
+                type="date"
+                aria-label="Date de fin"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => setTo(event.target.value)}
+                className="mt-1 h-10 w-36"
+              />
+            </label>
+            {(from || to || status !== "all" || query) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-10"
+                onClick={() => {
+                  setQuery("");
+                  setStatus("all");
+                  setFrom("");
+                  setTo("");
+                }}
+              >
+                Réinitialiser
+              </Button>
+            )}
+          </div>
         </div>
       </div>
       {filtered.length === 0 ? (
@@ -193,7 +263,7 @@ function ReportsList() {
         </div>
       ) : (
         <div className="divide-y overflow-hidden rounded-3xl border bg-card shadow-sm">
-          {filtered.map((report) => (
+          {paged.map((report) => (
             <div
               key={report.id}
               className="flex items-center gap-3 p-4 transition-colors hover:bg-muted/40 sm:px-5"
@@ -228,6 +298,36 @@ function ReportsList() {
             </div>
           ))}
         </div>
+      )}
+      {filtered.length > PAGE_SIZE && (
+        <nav
+          aria-label="Pagination des rapports"
+          className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 text-sm"
+        >
+          <span className="text-muted-foreground">
+            Page {currentPage} sur {pageCount}
+          </span>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+            >
+              Précédent
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+            >
+              Suivant
+            </Button>
+          </div>
+        </nav>
       )}
     </div>
   );

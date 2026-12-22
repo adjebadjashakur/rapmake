@@ -17,4 +17,15 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("expose la page dossier de stage", () => {
+    const router = createRouter({
+      routeTree,
+      context: { queryClient: new QueryClient() },
+    });
+
+    const matches = router.matchRoutes("/dossier");
+
+    expect(matches.at(-1)?.routeId).toBe("/_authenticated/dossier");
+  });
 });

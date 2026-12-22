@@ -472,6 +472,8 @@ function AttachmentPreview({
             <img
               src={url}
               alt={file.fileName}
+              loading="lazy"
+              decoding="async"
               className="mx-auto max-h-[78vh] max-w-full rounded-lg object-contain"
             />
           )}

@@ -1,15 +1,23 @@
-import { createError, defineEventHandler, getRouterParam } from "h3";
+import { createError, defineEventHandler, getRouterParam, setHeader } from "h3";
+import { parseValue } from "#http";
 import { getReport } from "#services";
+import { uuidSchema } from "#validation";
 
 export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, "id")!;
+  const id = parseValue(
+    uuidSchema,
+    getRouterParam(event, "id") ?? "",
+    "Rapport invalide",
+  );
   const report = await getReport(id);
 
   if (!report) {
     throw createError({
       statusCode: 404,
       statusMessage: "Rapport introuvable",
+      message: "Rapport introuvable",
     });
   }
+  setHeader(event, "Cache-Control", "no-store");
   return report;
 });

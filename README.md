@@ -49,18 +49,38 @@ dans chaque document.
 - 📝 **Rapport journalier** — date, horaires, actualité clé, résumé, tâches, technologies,
   difficultés/solutions, plan du lendemain, besoin d'aide, commentaires et statut
   (`brouillon`, `terminé`, `archivé`). Sauvegarde automatique des modifications.
-- ⚡ **Modèles rapides** — enregistrez vos tâches et technologies récurrentes dans le
-  navigateur pour préremplir un rapport en un clic.
-- 📎 **Pièces jointes** — ajout de fichiers (10 Mo max par défaut), aperçu intégré des
-  images et PDF, téléchargement, suppression et recherche par nom de fichier.
+- ⚡ **Modèles rapides** — enregistrez vos tâches et technologies récurrentes en base
+  pour préremplir un rapport en un clic, puis supprimez-les depuis le formulaire.
+- 📎 **Pièces jointes sécurisées** — ajout de fichiers (10 Mo max par défaut), aperçu
+  intégré des images et PDF, téléchargement, suppression et recherche par nom de fichier.
+  Les extensions et types MIME sont filtrés, les fichiers servis avec `nosniff`.
 - 🗓️ **Calendrier et tableau de bord** — progression du stage, jours documentés, semaines
   couvertes, brouillons en attente et accès rapide aux rapports.
-- 📄 **PDF soignés** — rapport journalier (avec annexes des pièces jointes) et rapport
-  hebdomadaire générés côté serveur avec jsPDF.
+- 🎓 **Dossier de stage** — documents administratifs et check-list (statut, échéance,
+  notes, pièce jointe), jalons et livrables avec progression, et cadre du stage
+  (établissement, formation, tuteur pédagogique, maître de stage, durée hebdomadaire,
+  objectif d'heures, politique de télétravail).
+- ⏱️ **Relevé mensuel d'heures** — jours ouvrés calculés depuis les rapports, télétravail,
+  absences, congés et jours fériés, totaux mensuels et relevé PDF signable.
+- 📄 **PDF soignés** — rapports journalier (avec annexes) et hebdomadaire, relevé mensuel
+  et **bilan de stage** générés côté serveur avec jsPDF : page de garde, sommaire paginé,
+  en-têtes avec logos, pied de page, mention de confidentialité et blocs de visa.
+- 📦 **Exports complets** — journal Markdown, rapports CSV (UTF-8, `;`, compatible Excel)
+  et archive ZIP (sauvegarde JSON, PDF journaliers et pièces jointes, relevés mensuels,
+  bilan, dossier de stage, Markdown et CSV).
 - 🔔 **Rappels de saisie** — notification navigateur ou toast à l'heure et les jours
-  ouvrés de votre choix.
-- 💾 **Sauvegarde** — export JSON complet (profil, rapports et pièces jointes encodées
-  en base64).
+  ouvrés de votre choix, y compris via le service worker.
+- 💾 **Sauvegarde et restauration** — export JSON v3 complet (profil, logos, rapports,
+  pièces jointes, modèles, documents, jalons et journées de stage) et restauration
+  transactionnelle depuis les réglages.
+- 🌙 **Mode sombre** — thème clair/sombre mémorisé, sans flash au chargement et respect
+  de la préférence système.
+- 📲 **PWA installable** — manifest, icônes et service worker (cache statique, hors-ligne
+  partiel) ; installation depuis le navigateur.
+- 🔐 **API validée** — schémas Zod sur toutes les entrées, erreurs JSON homogènes,
+  limites de taille et en-têtes de sécurité.
+- ♿ **Accessibilité** — lien d'évitement, navigation clavier, focus visible, libellés
+  ARIA et contrastes adaptés aux deux thèmes.
 - 📱 **Interface responsive** — navigation latérale sur desktop, barre inférieure sur
   mobile, polices Fraunces & Manrope.
 
@@ -72,23 +92,27 @@ Navigateur (React 19 + TanStack Start)
    ▼
 Nitro (server/api/**)  ──►  services.ts  ──►  PostgreSQL  (Drizzle ORM)
                                  │
-                                 ├──►  uploads/  (pièces jointes sur disque)
-                                 └──►  jsPDF  (rapports PDF)
+                                 ├──►  uploads/  (pièces jointes, documents et logos)
+                                 ├──►  jsPDF  (rapports, relevés et bilan PDF)
+                                 └──►  export/  (Markdown, CSV, ZIP)
 ```
 
 ---
 
 ## Stack technique
 
-| Couche       | Technologie                                                      | Rôle                                      |
-| ------------ | ---------------------------------------------------------------- | ----------------------------------------- |
-| **Front**    | React 19, TanStack Start, TanStack Router, TanStack Query        | UI, routage par fichiers, SSR, cache      |
-| **Styles**   | Tailwind CSS v4, shadcn/ui (`new-york`), lucide-react, sonner    | Design system, composants, icônes, toasts |
-| **API**      | Nitro 3 + h3                                                     | Routes REST `/api/**`, upload multipart   |
-| **Base**     | PostgreSQL 16, Drizzle ORM, `pg`                                 | Schéma typé, requêtes, pool de connexions |
-| **PDF**      | jsPDF                                                            | Rapports journaliers et hebdomadaires     |
-| **Fichiers** | Stockage disque local (`uploads/`)                               | Pièces jointes servies par l'API          |
-| **Qualité**  | TypeScript strict, ESLint 9, Prettier, Vitest 4, Testing Library | Vérification statique et tests            |
+| Couche          | Technologie                                                      | Rôle                                      |
+| --------------- | ---------------------------------------------------------------- | ----------------------------------------- |
+| **Front**       | React 19, TanStack Start, TanStack Router, TanStack Query        | UI, routage par fichiers, SSR, cache      |
+| **Styles**      | Tailwind CSS v4, shadcn/ui (`new-york`), lucide-react, sonner    | Design system, composants, icônes, toasts |
+| **API**         | Nitro 3 + h3                                                     | Routes REST `/api/**`, upload multipart   |
+| **Base**        | PostgreSQL 16, Drizzle ORM, `pg`                                 | Schéma typé, requêtes, pool de connexions |
+| **Validation**  | Zod 4                                                            | Contrôle strict des entrées serveur       |
+| **PDF**         | jsPDF                                                            | Rapports, relevés mensuels et bilan       |
+| **Fichiers**    | Stockage disque local (`uploads/`)                               | Pièces jointes, documents et logos        |
+| **PWA**         | Service worker, manifest, notifications                          | Installation et rappels navigateur        |
+| **Qualité**     | TypeScript strict, ESLint 9, Prettier, Vitest 4, Testing Library | Vérification statique et tests            |
+| **Déploiement** | Docker multi-stage, GitHub Actions                               | Image de production et CI                 |
 
 ---
 
@@ -109,8 +133,8 @@ npm -v
 docker --version
 ```
 
-> Les ports **8080** (application), **3001** (API) et **5433** (PostgreSQL Docker)
-> doivent être disponibles.
+> Les ports **8080** (application), **3001** (API), **5433** (PostgreSQL Docker)
+> et **3000** (image de production) doivent être disponibles.
 
 ---
 
@@ -139,13 +163,14 @@ npm run dev
 
 Ouvrez ensuite **[http://localhost:8080](http://localhost:8080)** 🎉
 
-> `npm ci` peut être remplacé par `npm install`. Sur Windows, utilisez WSL ou Git Bash,
-> ou lancez les deux serveurs dans deux terminaux séparés : `npm run dev:api` puis
-> `npm run dev:app`.
+> `npm ci` peut être remplacé par `npm install`. `npm run dev` utilise
+> [`concurrently`](https://github.com/open-cli-tools/concurrently) et fonctionne donc
+> aussi sous Windows ; vous pouvez sinon lancer `npm run dev:api` et `npm run dev:app`
+> dans deux terminaux séparés.
 
 ### Services démarrés
 
-`npm run dev` lance **deux serveurs** en parallèle :
+`npm run dev` lance **deux serveurs** en parallèle (arrêt des deux avec `Ctrl+C`) :
 
 | Service                | URL                              | Rôle                                             |
 | ---------------------- | -------------------------------- | ------------------------------------------------ |
@@ -180,6 +205,28 @@ suivre les migrations.
    npm run dev
    ```
 
+### Alternative : tout lancer avec Docker
+
+Le `docker-compose.yml` fournit aussi un service `app` qui construit l'image de
+production (voir [Dockerfile](./Dockerfile)) et applique les migrations au démarrage :
+
+```bash
+docker compose up --build -d --wait
+# Application : http://localhost:3000
+# PostgreSQL  : localhost:5433
+```
+
+L'application et les pièces jointes sont conservées dans les volumes `postgres_data`
+et `uploads_data`. Pour repartir de zéro :
+
+```bash
+docker compose down -v
+```
+
+> L'image applique `npm run build` puis démarre `.output/server/index.mjs`. Les
+> migrations sont appliquées automatiquement au démarrage par `ensureSchema()` (et
+> retentées au premier appel API si la base n'était pas encore prête).
+
 ---
 
 ## Configuration
@@ -188,39 +235,47 @@ Toute la configuration serveur passe par le fichier `.env` à la racine
 (voir `.env.example`). Ce fichier est **ignoré par Git** : ne versionnez jamais vos
 secrets.
 
-| Variable        | Obligatoire | Valeur par défaut (`.env.example`)                       | Description                               |
-| --------------- | :---------: | -------------------------------------------------------- | ----------------------------------------- |
-| `DATABASE_URL`  |     ✅      | `postgresql://postgres:postgres@localhost:5433/rapmaker` | Chaîne de connexion PostgreSQL            |
-| `UPLOAD_DIR`    |     ❌      | `./uploads`                                              | Dossier disque des pièces jointes         |
-| `MAX_FILE_SIZE` |     ❌      | `10485760`                                               | Taille max d'un fichier en octets (10 Mo) |
+| Variable         | Obligatoire | Valeur par défaut (`.env.example`)                       | Description                                       |
+| ---------------- | :---------: | -------------------------------------------------------- | ------------------------------------------------- |
+| `DATABASE_URL`   |     ✅      | `postgresql://postgres:postgres@localhost:5433/rapmaker` | Chaîne de connexion PostgreSQL                    |
+| `UPLOAD_DIR`     |     ❌      | `./uploads`                                              | Dossier disque des pièces jointes                 |
+| `MAX_FILE_SIZE`  |     ❌      | `10485760`                                               | Taille max d'un fichier en octets (10 Mo)         |
+| `MIGRATIONS_DIR` |     ❌      | `server/db/migrations`                                   | Dossier des migrations SQL (utile en conteneur)   |
+| `BACKUP_DIR`     |     ❌      | `backups`                                                | Dossier des sauvegardes SQL (`npm run db:backup`) |
+| `BACKUP_KEEP`    |     ❌      | `14`                                                     | Nombre de sauvegardes SQL conservées (rotation)   |
 
 > Les identifiants `postgres`/`postgres` du `docker-compose.yml` sont réservés au
 > développement local. En production, utilisez un utilisateur et un mot de passe dédiés.
 
 Le serveur de production reconnaît aussi `PORT` (ou `NITRO_PORT`, défaut `3000`) et
-`HOST` (ou `NITRO_HOST`).
+`HOST` (ou `NITRO_HOST`). Les tests d'intégration PostgreSQL s'activent en définissant
+`TEST_DATABASE_URL` (voir [Qualité et tests](#qualité-et-tests)).
 
 ---
 
 ## Scripts disponibles
 
-| Script                | Description                                            |
-| --------------------- | ------------------------------------------------------ |
-| `npm run dev`         | App + API en développement (`vite` + `nitro`)          |
-| `npm run dev:app`     | Application seule (Vite, port 8080)                    |
-| `npm run dev:api`     | API seule (Nitro, port 3001)                           |
-| `npm run build`       | Build de production (`.output/`)                       |
-| `npm run build:dev`   | Build en mode développement                            |
-| `npm run preview`     | Prévisualisation du build                              |
-| `npm run lint`        | Analyse ESLint                                         |
-| `npm run format`      | Formatage Prettier (`--write`)                         |
-| `npm run typecheck`   | Vérification TypeScript (`tsc --noEmit`)               |
-| `npm test`            | Tests Vitest (exécution unique)                        |
-| `npm run test:watch`  | Tests Vitest en mode surveillance                      |
-| `npm run db:migrate`  | Applique les migrations SQL de `server/db/migrations/` |
-| `npm run db:generate` | Génère une migration à partir de `server/db/schema.ts` |
-| `npm run db:push`     | Pousse directement le schéma vers la base (dev)        |
-| `npm run db:studio`   | Ouvre Drizzle Studio                                   |
+| Script                     | Description                                                      |
+| -------------------------- | ---------------------------------------------------------------- |
+| `npm run dev`              | App + API en développement via `concurrently` (`vite` + `nitro`) |
+| `npm run dev:app`          | Application seule (Vite, port 8080)                              |
+| `npm run dev:api`          | API seule (Nitro, port 3001)                                     |
+| `npm run build`            | Build de production (`.output/`)                                 |
+| `npm run build:dev`        | Build en mode développement                                      |
+| `npm run preview`          | Prévisualisation du build                                        |
+| `npm run start`            | Démarre le serveur de production (`.output/server/index.mjs`)    |
+| `npm run lint`             | Analyse ESLint                                                   |
+| `npm run format`           | Formatage Prettier (`--write`)                                   |
+| `npm run typecheck`        | Vérification TypeScript front **et** serveur                     |
+| `npm run typecheck:app`    | Vérification TypeScript du front uniquement (`tsconfig.json`)    |
+| `npm run typecheck:server` | Vérification TypeScript du serveur (`tsconfig.server.json`)      |
+| `npm test`                 | Tests Vitest (unitaires, composants, intégration si configurée)  |
+| `npm run test:watch`       | Tests Vitest en mode surveillance                                |
+| `npm run db:migrate`       | Applique les migrations SQL de `server/db/migrations/`           |
+| `npm run db:generate`      | Génère une migration à partir de `server/db/schema.ts`           |
+| `npm run db:backup`        | Sauvegarde PostgreSQL compressée dans `backups/` (rotation auto) |
+| `npm run db:push`          | Pousse directement le schéma vers la base (dev)                  |
+| `npm run db:studio`        | Ouvre Drizzle Studio                                             |
 
 ---
 
@@ -228,18 +283,25 @@ Le serveur de production reconnaît aussi `PORT` (ou `NITRO_PORT`, défaut `3000
 
 ```text
 rapmake/
-├── docker-compose.yml          # PostgreSQL 16 (port 5433, healthcheck, volume)
+├── Dockerfile                  # Build multi-stage : Vite/Nitro puis Node 22 slim
+├── docker-compose.yml          # PostgreSQL 16 (port 5433) + service app (port 3000)
 ├── drizzle.config.ts           # Configuration Drizzle Kit
-├── nitro.config.ts             # Configuration de l'API Nitro (preset node-server)
+├── nitro.config.ts             # API Nitro (preset node-server, aliases, gestion d'erreurs)
+├── tsconfig.json               # TypeScript front (src strict)
+├── tsconfig.server.json        # TypeScript serveur (server strict, aliases #*)
 ├── vite.config.ts              # TanStack Start + proxy /api → localhost:3001
 ├── eslint.config.js            # Règles ESLint
-├── vitest.config.ts            # Configuration des tests
+├── vitest.config.ts            # Tests front (jsdom) et serveur (node)
+├── .github/workflows/ci.yml    # CI : lint, types, migrations, tests, build, Docker
+├── scripts/
+│   └── backup-db.sh            # pg_dump compressé + rotation des sauvegardes
 ├── server/
 │   ├── api/                    # Routes REST (un fichier = une route)
 │   │   ├── health.get.ts
 │   │   ├── profile.get.ts
 │   │   ├── profile.post.ts
-│   │   ├── reports.get.ts
+│   │   ├── profile/logo/[kind].get.ts|post.ts|delete.ts  # Logos PNG/JPEG (2 Mo max)
+│   │   ├── reports.get.ts          # Filtres ?from=&to=&status=&q=
 │   │   ├── reports.post.ts
 │   │   ├── reports/[id].get.ts
 │   │   ├── reports/[id].put.ts
@@ -251,39 +313,73 @@ rapmake/
 │   │   ├── attachments/[id]/download.get.ts
 │   │   ├── attachments/[id]/preview.get.ts
 │   │   ├── attachments/search.get.ts
+│   │   ├── templates.get.ts        # Modèles de rapports (base)
+│   │   ├── templates.post.ts
+│   │   ├── templates/[id].delete.ts
+│   │   ├── stage/documents.get.ts|post.ts          # Documents administratifs
+│   │   ├── stage/documents/[id].put.ts|delete.ts
+│   │   ├── stage/documents/[id]/file.get.ts|post.ts|delete.ts
+│   │   ├── stage/milestones.get.ts|post.ts         # Jalons et livrables
+│   │   ├── stage/milestones/[id].put.ts|delete.ts
+│   │   ├── stage/days.get.ts|post.ts               # Télétravail, absences, congés
+│   │   ├── stage/days/[date].delete.ts
+│   │   ├── stage/timesheet.get.ts                  # Relevé mensuel (JSON)
 │   │   ├── pdf/daily/[id].get.ts
 │   │   ├── pdf/weekly.get.ts
-│   │   └── backup.get.ts
-│   ├── services.ts             # Logique métier (profil, rapports, PJ, PDF, sauvegarde)
+│   │   ├── pdf/timesheet.get.ts                    # Relevé mensuel PDF
+│   │   ├── pdf/synthesis.get.ts                    # Bilan de stage PDF
+│   │   ├── export/markdown.get.ts|csv.get.ts|zip.get.ts
+│   │   ├── backup.get.ts           # Export JSON v3 (profil, logos, rapports, PJ, stage)
+│   │   └── backup/restore.post.ts  # Restauration transactionnelle (Zod, 100 Mo max)
+│   ├── services.ts             # Logique métier (profil, rapports, stage, PDF, exports, backup)
+│   ├── validation.ts           # Schémas Zod partagés + messages français
+│   ├── error.ts                # Gestionnaire d'erreurs (JSON homogène pour /api/**)
 │   ├── db/
 │   │   ├── client.ts           # Pool pg + client Drizzle
-│   │   ├── schema.ts           # Tables profiles, reports, attachments + types
-│   │   ├── ensureSchema.ts     # Création idempotente des tables au démarrage
-│   │   ├── migrate.ts          # Runner de migrations Drizzle
+│   │   ├── schema.ts           # profiles, reports, attachments, templates, stage_*
+│   │   ├── ensureSchema.ts     # Applique les migrations au démarrage (cache + retry)
+│   │   ├── migrate.ts          # applyMigrations() (utilisé par ensureSchema)
+│   │   ├── migrate-cli.ts      # CLI `npm run db:migrate` (hors bundle Nitro)
 │   │   └── migrations/         # SQL + métadonnées Drizzle (journal, snapshot)
-│   ├── plugins/db.ts           # Initialisation du schéma au démarrage Nitro
-│   ├── storage/fileStorage.ts  # Écriture / lecture / suppression des fichiers
-│   └── utils/pdfGenerator.ts   # Génération PDF journalière et hebdomadaire (jsPDF)
+│   ├── plugins/
+│   │   ├── db.ts               # Initialisation du schéma au démarrage Nitro
+│   │   └── log.ts              # Journalisation des requêtes API (méthode, statut, durée)
+│   ├── storage/
+│   │   ├── fileStorage.ts      # Écriture / lecture / suppression sécurisées + logos
+│   │   └── fileStorage.test.ts
+│   ├── utils/
+│   │   ├── request.ts          # parseBody / parseQuery / parseValue (Zod → HTTP 400, 413)
+│   │   ├── pdfGenerator.ts     # PDF journaliers, hebdo, relevé et bilan (jsPDF)
+│   │   ├── pdfGenerator.test.ts
+│   │   ├── stage.ts            # Relevé mensuel, heures, occurrences
+│   │   ├── exporters.ts        # Journal Markdown et CSV
+│   │   ├── zip.ts              # Archive ZIP sans dépendance externe
+│   │   └── *_test.ts
+│   ├── validation.test.ts
+│   └── services.integration.test.ts # Tests PostgreSQL (si TEST_DATABASE_URL défini)
 ├── src/
 │   ├── routes/                 # Pages TanStack Start (routing par fichiers)
-│   │   ├── __root.tsx          # Shell HTML, QueryClient, Toaster
+│   │   ├── __root.tsx          # Shell HTML, thème anti-flash, PWA, QueryClient, Toaster
 │   │   ├── index.tsx           # Page d'accueil
-│   │   ├── _authenticated.tsx  # Layout applicatif (sidebar + navigation mobile)
+│   │   ├── _authenticated.tsx  # Layout applicatif (sidebar, mobile, skip link, thème)
 │   │   ├── _authenticated.dashboard.tsx
-│   │   ├── _authenticated.reports.index.tsx
+│   │   ├── _authenticated.reports.index.tsx  # Filtres période, recherche, pagination
 │   │   ├── _authenticated.reports.new.tsx
 │   │   ├── _authenticated.reports.$id.tsx
 │   │   ├── _authenticated.weekly.tsx
 │   │   ├── _authenticated.calendar.tsx
-│   │   └── _authenticated.settings.tsx
-│   ├── components/             # ReportForm, BrandMark, Loader, ui/ (shadcn)
-│   ├── lib/                    # api.ts, dates.ts, format.ts, reminders.ts, ...
-│   ├── test/                   # Tests Vitest (environnement jsdom)
+│   │   ├── _authenticated.dossier.tsx        # Documents, jalons, relevé, exports
+│   │   └── _authenticated.settings.tsx       # Profil, logos, rappels, sauvegarde
+│   ├── components/             # ReportForm, ThemeToggle, BrandMark, Loader, ui/
+│   ├── lib/                    # api.ts, dates.ts, format.ts, stage.ts, reminders.ts, pwa.ts…
+│   ├── test/                   # Tests Vitest (jsdom) et setup
 │   ├── routeTree.gen.ts        # Arbre de routes généré automatiquement
-│   └── styles.css              # Design system Tailwind v4 (tokens oklch)
-├── public/                     # favicon.svg, robots.txt
+│   └── styles.css              # Design system Tailwind v4 (tokens oklch, dark)
+├── public/                     # favicon, robots.txt, manifest, sw.js, icônes PWA
 ├── uploads/                    # Pièces jointes (créé à l'usage, non versionné)
+├── backups/                    # Sauvegardes SQL (créé à l'usage, non versionné)
 ├── .env.example                # Modèle de configuration d'environnement
+├── .dockerignore               # Exclusions du contexte Docker
 └── package.json
 ```
 
@@ -295,45 +391,96 @@ rapmake/
 
 ## Routes de l'application
 
-| URL            | Page                                                                |
-| -------------- | ------------------------------------------------------------------- |
-| `/`            | Accueil et lancement vers le tableau de bord                        |
-| `/dashboard`   | Tableau de bord (progression, statistiques, rappels)                |
-| `/reports`     | Liste des rapports journaliers (filtres, recherche, pièces jointes) |
-| `/reports/new` | Création d'un rapport journalier                                    |
-| `/reports/:id` | Édition d'un rapport, pièces jointes et export PDF                  |
-| `/weekly`      | Rapports hebdomadaires et génération du PDF de la semaine           |
-| `/calendar`    | Calendrier mensuel des journées renseignées                         |
-| `/settings`    | Profil du stage, rappels de saisie et sauvegarde JSON               |
+| URL            | Page                                                              |
+| -------------- | ----------------------------------------------------------------- |
+| `/`            | Accueil et lancement vers le tableau de bord                      |
+| `/dashboard`   | Tableau de bord (progression, statistiques, rappels)              |
+| `/reports`     | Liste des rapports (filtres période, recherche, pagination)       |
+| `/reports/new` | Création d'un rapport journalier (modèles enregistrés)            |
+| `/reports/:id` | Édition d'un rapport, pièces jointes et export PDF                |
+| `/weekly`      | Rapports hebdomadaires et génération du PDF de la semaine         |
+| `/calendar`    | Calendrier mensuel des journées renseignées                       |
+| `/dossier`     | Dossier de stage : documents, jalons, relevé mensuel et exports   |
+| `/settings`    | Profil, logos, rappels, export et restauration de sauvegarde JSON |
 
 ---
 
 ## API REST
 
 Toutes les réponses sont en **JSON** avec des clés en **camelCase** (`reportDate`,
-`keyUpdate`, `needsHelp`, …). Les erreurs utilisent le format standard h3
-(`statusCode`, `statusMessage`).
+`keyUpdate`, `needsHelp`, …). Toutes les entrées (corps, paramètres de requête, UUID de
+route) sont validées par **Zod** et les erreurs API partagent un format homogène :
 
-| Méthode  | Route                               | Description                                                                             |
-| -------- | ----------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET`    | `/api/health`                       | État de l'API et de la base (`status`, `database`, `timestamp`)                         |
-| `GET`    | `/api/profile`                      | Profil du stagiaire (créé vide au premier démarrage)                                    |
-| `POST`   | `/api/profile`                      | Crée ou met à jour le profil                                                            |
-| `GET`    | `/api/reports`                      | Liste des rapports, triés par date décroissante                                         |
-| `POST`   | `/api/reports`                      | Crée un rapport — `reportDate` obligatoire (`YYYY-MM-DD`), `409` si la date existe déjà |
-| `GET`    | `/api/reports/:id`                  | Détail d'un rapport (`404` si introuvable)                                              |
-| `PUT`    | `/api/reports/:id`                  | Met à jour un rapport — vérifie l'unicité de la date (`409`)                            |
-| `DELETE` | `/api/reports/:id`                  | Supprime le rapport, ses pièces jointes (base + fichiers)                               |
-| `GET`    | `/api/reports/by-date/:date`        | Rapport correspondant à une date (`400` si format invalide)                             |
-| `GET`    | `/api/reports/:id/attachments`      | Liste des pièces jointes d'un rapport                                                   |
-| `POST`   | `/api/reports/:id/attachments`      | Ajoute une pièce jointe (`multipart/form-data`, champ `file`)                           |
-| `GET`    | `/api/attachments/:id/download`     | Télécharge le fichier original                                                          |
-| `GET`    | `/api/attachments/:id/preview`      | Aperçu `inline` (images, PDF) — `415` pour les autres types                             |
-| `GET`    | `/api/attachments/search?q=...`     | Recherche par nom de fichier → identifiants de rapports                                 |
-| `DELETE` | `/api/attachments/:id`              | Supprime la pièce jointe (base + fichier)                                               |
-| `GET`    | `/api/pdf/daily/:id`                | PDF du rapport journalier (`?preview=true` pour l'affichage inline)                     |
-| `GET`    | `/api/pdf/weekly?from=&to=&weekNo=` | PDF hebdomadaire — `from` et `to` obligatoires, `weekNo` optionnel                      |
-| `GET`    | `/api/backup`                       | Export JSON complet (profil, rapports, pièces jointes en base64)                        |
+```json
+{
+  "error": true,
+  "statusCode": 400,
+  "statusMessage": "Données invalides — from : La date de début doit précéder la date de fin",
+  "message": "Données invalides — from : La date de début doit précéder la date de fin",
+  "data": { "issues": [{ "path": ["from"], "message": "…" }] }
+}
+```
+
+Les réponses API sont marquées `Cache-Control: no-store`. Les erreurs `5xx` ne divulguent
+pas de détail interne.
+
+| Méthode  | Route                                       | Description                                                                                         |
+| -------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/health`                               | État de l'API et de la base (`status`, `database`, `timestamp`)                                     |
+| `GET`    | `/api/profile`                              | Profil du stagiaire (créé vide au premier démarrage)                                                |
+| `POST`   | `/api/profile`                              | Crée ou met à jour le profil (établissement, formation, tuteurs, heures, télétravail…)              |
+| `GET`    | `/api/profile/logo/:kind`                   | Logo `school` ou `company` (`image/png` ou `image/jpeg`, `404` si absent)                           |
+| `POST`   | `/api/profile/logo/:kind`                   | Ajoute ou remplace un logo (`multipart`, champ `file`, PNG/JPEG 2 Mo max, `415`/`413`)              |
+| `DELETE` | `/api/profile/logo/:kind`                   | Supprime un logo (base + fichier)                                                                   |
+| `GET`    | `/api/reports`                              | Liste triée par date décroissante — filtres optionnels `?from=&to=&status=&q=`                      |
+| `POST`   | `/api/reports`                              | Crée un rapport — `reportDate` obligatoire (`YYYY-MM-DD`), `409` si la date existe déjà             |
+| `GET`    | `/api/reports/:id`                          | Détail d'un rapport (`404` si introuvable)                                                          |
+| `PUT`    | `/api/reports/:id`                          | Met à jour un rapport — vérifie l'unicité de la date (`409`)                                        |
+| `DELETE` | `/api/reports/:id`                          | Supprime le rapport, ses pièces jointes (base + fichiers)                                           |
+| `GET`    | `/api/reports/by-date/:date`                | Rapport correspondant à une date (`400` si format invalide)                                         |
+| `GET`    | `/api/reports/:id/attachments`              | Liste des pièces jointes d'un rapport                                                               |
+| `POST`   | `/api/reports/:id/attachments`              | Ajoute une pièce jointe (`multipart/form-data`, champ `file`) — `415` type refusé, `413` trop lourd |
+| `GET`    | `/api/attachments/:id/download`             | Télécharge le fichier original                                                                      |
+| `GET`    | `/api/attachments/:id/preview`              | Aperçu `inline` (images, PDF) — `415` pour les autres types                                         |
+| `GET`    | `/api/attachments/search?q=...`             | Recherche par nom de fichier → identifiants de rapports                                             |
+| `DELETE` | `/api/attachments/:id`                      | Supprime la pièce jointe (base + fichier)                                                           |
+| `GET`    | `/api/templates`                            | Liste des modèles de rapports enregistrés                                                           |
+| `POST`   | `/api/templates`                            | Crée un modèle (`name` obligatoire, `tasks`, `technologies`)                                        |
+| `DELETE` | `/api/templates/:id`                        | Supprime un modèle (`404` si introuvable)                                                           |
+| `GET`    | `/api/stage/documents`                      | Documents administratifs triés par échéance                                                         |
+| `POST`   | `/api/stage/documents`                      | Crée un document (`name` obligatoire, catégorie, statut, échéance, notes)                           |
+| `PUT`    | `/api/stage/documents/:id`                  | Met à jour un document (`404` si introuvable)                                                       |
+| `DELETE` | `/api/stage/documents/:id`                  | Supprime un document et son fichier éventuel                                                        |
+| `GET`    | `/api/stage/documents/:id/file`             | Télécharge le fichier joint (`?preview=true` pour `inline`)                                         |
+| `POST`   | `/api/stage/documents/:id/file`             | Joint un fichier (`multipart`, champ `file`, allowlist, 10 Mo max)                                  |
+| `DELETE` | `/api/stage/documents/:id/file`             | Détache le fichier d'un document                                                                    |
+| `GET`    | `/api/stage/milestones`                     | Jalons et livrables triés par échéance                                                              |
+| `POST`   | `/api/stage/milestones`                     | Crée un jalon (`title` obligatoire, échéance, statut, progression 0–100)                            |
+| `PUT`    | `/api/stage/milestones/:id`                 | Met à jour un jalon                                                                                 |
+| `DELETE` | `/api/stage/milestones/:id`                 | Supprime un jalon                                                                                   |
+| `GET`    | `/api/stage/days?from=&to=`                 | Journées particulières (télétravail, absence, congé, férié)                                         |
+| `POST`   | `/api/stage/days`                           | Enregistre ou met à jour une journée (`dayDate`, `kind`, `note`)                                    |
+| `DELETE` | `/api/stage/days/:date`                     | Supprime une journée particulière                                                                   |
+| `GET`    | `/api/stage/timesheet?month=AAAA-MM`        | Relevé mensuel calculé (jours ouvrés, statuts, heures, totaux)                                      |
+| `GET`    | `/api/pdf/daily/:id`                        | PDF du rapport journalier (`?preview=true` pour l'affichage inline)                                 |
+| `GET`    | `/api/pdf/weekly?from=&to=&weekNo=`         | PDF hebdomadaire — `from` et `to` obligatoires, `weekNo` optionnel                                  |
+| `GET`    | `/api/pdf/timesheet?month=AAAA-MM`          | Relevé mensuel d'heures PDF (`?preview=true`) — page de garde, tableau, totaux et visas             |
+| `GET`    | `/api/pdf/synthesis?from=&to=`              | Bilan de stage PDF (`?preview=true`), période optionnelle                                           |
+| `GET`    | `/api/export/markdown?from=&to=&status=&q=` | Journal de stage Markdown (mêmes filtres que les rapports)                                          |
+| `GET`    | `/api/export/csv?from=&to=&status=&q=`      | Rapports journaliers CSV (UTF-8 BOM, `;`, compatible Excel)                                         |
+| `GET`    | `/api/export/zip?from=&to=&status=&q=`      | Archive ZIP complète (sauvegarde, PDF, pièces jointes, relevés, bilan, MD/CSV)                      |
+| `GET`    | `/api/backup`                               | Export JSON v3 (profil, logos, rapports, pièces jointes base64, modèles, dossier de stage)          |
+| `POST`   | `/api/backup/restore`                       | Restaure une sauvegarde (v1/v2/v3) de façon transactionnelle (corps max 100 Mo, `413` au-delà)      |
+
+> **Sécurité des fichiers** : seules les extensions usuelles sont acceptées (images sans
+> SVG, PDF, bureautique, texte, CSV/JSON/MD, ZIP). Les fichiers HTML/JS/SVG sont refusés
+> (`415`), les noms sont assainis et rendus uniques, et les réponses incluent
+> `X-Content-Type-Options: nosniff`. Les logos sont limités aux PNG/JPEG (2 Mo max) et
+> stockés dans `uploads/logos/`.
+>
+> **Statuts des rapports** : `brouillon` (valeur par défaut), `termine`, `archive`.
+> Un seul rapport peut exister par date : les doublons renvoient `409` avec l'identifiant
+> du rapport existant dans `data.reportId`.
 
 ### Exemples
 
@@ -341,19 +488,35 @@ Toutes les réponses sont en **JSON** avec des clés en **camelCase** (`reportDa
 # Vérifier la santé de l'API et de la base
 curl http://localhost:3001/api/health
 
-# Lister les rapports
-curl http://localhost:3001/api/reports
+# Lister les rapports (filtres optionnels : période, statut, recherche)
+curl "http://localhost:3001/api/reports?from=2026-10-01&to=2026-10-31&status=termine&q=api"
+
+# Créer un modèle de rapport
+curl -X POST http://localhost:3001/api/templates \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Développement web","tasks":["Intégration"],"technologies":["React"]}'
 
 # Télécharger le PDF d'un rapport journalier
 curl -OJ "http://localhost:3001/api/pdf/daily/<report-id>"
 
 # Télécharger le PDF hebdomadaire d'une semaine
 curl -OJ "http://localhost:3001/api/pdf/weekly?from=2026-10-05&to=2026-10-09&weekNo=1"
-```
 
-> **Statuts des rapports** : `brouillon` (valeur par défaut), `termine`, `archive`.
-> Un seul rapport peut exister par date : les doublons renvoient `409` avec l'identifiant
-> du rapport existant dans `data.reportId`.
+# Consulter le relevé mensuel et télécharger le bilan de stage
+curl "http://localhost:3001/api/stage/timesheet?month=2026-10"
+curl -OJ "http://localhost:3001/api/pdf/synthesis"
+curl -OJ "http://localhost:3001/api/export/zip"
+
+# Envoyer un logo d'entreprise (PNG ou JPEG, 2 Mo max)
+curl -X POST http://localhost:3001/api/profile/logo/company \
+  -F "file=@logo-entreprise.png"
+
+# Exporter puis restaurer une sauvegarde
+curl -o sauvegarde.json http://localhost:3001/api/backup
+curl -X POST http://localhost:3001/api/backup/restore \
+  -H "Content-Type: application/json" \
+  --data-binary @sauvegarde.json
+```
 
 ---
 
@@ -370,16 +533,71 @@ node --env-file=.env .output/server/index.mjs
 Le serveur de production sert **l'application et l'API** sur le même port. Vérifiez
 ensuite `http://localhost:3000/api/health`.
 
+### Déploiement Docker
+
+L'image de production est construite en deux étapes (dépendances + build Vite/Nitro,
+puis runtime `node:22-bookworm-slim` non-root) et inclut un `HEALTHCHECK` sur
+`/api/health`. Elle embarque `.output/` et `server/db/migrations/`, applique les
+migrations au démarrage et stocke les pièces jointes dans `/app/uploads`.
+
+```bash
+# Construire et démarrer l'application + PostgreSQL
+docker compose up --build -d --wait
+
+# Suivre les journaux / vérifier la santé
+docker compose logs -f app
+curl http://localhost:3000/api/health
+
+# Arrêter (les volumes sont conservés)
+docker compose down
+```
+
+Pour une image autonome, fournissez `DATABASE_URL`, `UPLOAD_DIR` et montez un volume
+persistant sur `/app/uploads`.
+
+### Sauvegarde de la base
+
+En complément de l'export JSON intégré (`/api/backup`), `npm run db:backup` réalise un
+`pg_dump` compressé dans `backups/` avec rotation automatique (`BACKUP_KEEP`, 14 par
+défaut) :
+
+```bash
+npm run db:backup
+# Sauvegarde créée : backups/rapmake-20261221-233000.sql.gz
+gunzip -c backups/rapmake-20261221-233000.sql.gz | psql "$DATABASE_URL"
+```
+
+Le script lit `.env` sans écraser les variables déjà définies dans l'environnement,
+ce qui permet de l'utiliser en cron ou en CI. Ajoutez `backups/` à votre sauvegarde
+externe (et jamais dans Git).
+
+### Intégration continue (CI)
+
+Le workflow [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) s'exécute sur les
+pushes vers `main` et sur les pull requests, avec un service PostgreSQL 16 :
+
+1. `npm ci`
+2. `npm run lint`
+3. `npm run typecheck` (front + serveur)
+4. `npm run db:migrate`
+5. `npm test` (unitaires, composants et intégration PostgreSQL via `TEST_DATABASE_URL`)
+6. `npm run build`
+7. `docker build -t rapmake:ci .`
+
 ### Checklist de mise en production
 
-- Node.js **≥ 22.12** installé sur le serveur.
+- Node.js **≥ 22.12** installé sur le serveur (ou image Docker fournie).
 - `DATABASE_URL` pointant vers une base PostgreSQL accessible et sauvegardée.
-- Migrations appliquées : `npm run db:migrate`.
+- Migrations appliquées : `npm run db:migrate` (ou automatiquement au démarrage).
 - Répertoire `UPLOAD_DIR` **persistant et inscriptible** (les pièces jointes y sont
   stockées sur disque).
 - Variables d'environnement définies dans l'environnement du processus (ou via
   `--env-file`).
-- Reverse proxy HTTPS (Nginx, Caddy…) recommandé devant le port applicatif.
+- Sauvegardes planifiées : `npm run db:backup` (base) + export JSON régulier (données
+  applicatives complètes, pièces jointes incluses).
+- Reverse proxy HTTPS (Nginx, Caddy…) recommandé devant le port applicatif. Le service
+  worker, le mode hors-ligne et les notifications navigateur nécessitent **HTTPS** (ou
+  `localhost`) pour être actifs.
 - **Sécurité** : l'application n'embarque pas d'authentification. Elle est conçue pour un
   usage personnel/local ; avant une exposition publique, ajoutez une protection d'accès.
 - **Serverless** : un système de fichiers éphémère ne convient pas aux pièces jointes.
@@ -391,9 +609,9 @@ ensuite `http://localhost:3000/api/health`.
 ## Qualité et tests
 
 ```bash
-npm run typecheck   # TypeScript strict — 0 erreur
+npm run typecheck   # TypeScript strict front + serveur — 0 erreur
 npm run lint        # ESLint — 0 erreur
-npm test            # Vitest — tests de routage
+npm test            # Vitest — unitaires, composants, intégration
 npm run build       # Build de production — .output/
 ```
 
@@ -401,29 +619,60 @@ npm run build       # Build de production — .output/
 | ------------------- | ------------------- | ---------------------------- |
 | Types               | `npm run typecheck` | Aucune erreur                |
 | Lint                | `npm run lint`      | Aucun avertissement bloquant |
-| Tests               | `npm test`          | Tests de routage au vert     |
+| Tests               | `npm test`          | Toutes les suites au vert    |
 | Build de production | `npm run build`     | Dossier `.output/` généré    |
 
-Le test fourni vérifie que la route `/` correspond bien à une page de l'application et
-ne tombe pas sur la page « introuvable ».
+Les tests sont répartis entre le front (environnement `jsdom`) et le serveur
+(environnement `node`, directives `// @vitest-environment node`) :
+
+| Suite                                 | Couverture                                                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `src/test/app-routing.test.tsx`       | Routage : `/` et `/dossier` correspondent à des pages valides                                                |
+| `src/components/ThemeToggle.test.tsx` | Bascule clair/sombre, persistance `localStorage`                                                             |
+| `src/lib/stage.test.ts`               | Heures, progression, synthèse des documents et jalons, échéances dépassées                                   |
+| `server/validation.test.ts`           | Schémas Zod (dates, rapports, profil étendu, stage, sauvegarde v3) et helpers HTTP                           |
+| `server/storage/fileStorage.test.ts`  | Allowlist extensions/MIME, logos PNG/JPEG, taille, anti-traversée, unicité des noms                          |
+| `server/utils/stage.test.ts`          | Relevé mensuel : rapports, télétravail, absences, jours hors mois, totaux                                    |
+| `server/utils/zip.test.ts`            | Archive ZIP : en-têtes, noms UTF-8, dédoublonnage, stockage brut/deflate                                     |
+| `server/utils/exporters.test.ts`      | Journal Markdown et CSV (BOM, séparateur `;`, échappement)                                                   |
+| `server/utils/pdfGenerator*.test.ts`  | PDF journalier/hebdo/relevé/bilan, page de garde, sommaire, visas, logos, profil absent                      |
+| `server/services.integration.test.ts` | Services PostgreSQL : profil, logos, rapports, modèles, PJ, dossier de stage, relevé, exports, sauvegarde v3 |
+
+La suite d'intégration (`services.integration.test.ts`) est **ignorée par défaut** pour
+que `npm test` fonctionne sans base. Pour l'exécuter, créez une base dédiée et définissez
+`TEST_DATABASE_URL` :
+
+```bash
+createdb rapmaker_test   # ou via psql : CREATE DATABASE rapmaker_test;
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/rapmaker_test npm test
+```
+
+> La suite vide les tables (`TRUNCATE`) avant chaque test : ne pointez **jamais**
+> `TEST_DATABASE_URL` vers votre base de production ou de développement réelle. Les
+> migrations y sont appliquées automatiquement au démarrage de la suite.
 
 ---
 
 ## Dépannage
 
-| Symptôme                                                     | Cause probable                          | Solution                                                                                                          |
-| ------------------------------------------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL environment variable is not set`               | Fichier `.env` absent                   | `cp .env.example .env` puis relancer                                                                              |
-| `/api/health` renvoie `"database": "down"` ou `ECONNREFUSED` | PostgreSQL pas démarré ou mauvaise URL  | `docker compose up -d --wait postgres` ; sinon vérifiez le port dans `DATABASE_URL` (`5433` Docker, `5432` local) |
-| Port `5433` déjà utilisé                                     | Un autre PostgreSQL écoute sur ce port  | Modifiez le mapping dans `docker-compose.yml` **et** `DATABASE_URL` en conséquence                                |
-| Port `8080` ou `3001` déjà utilisé                           | Processus précédent encore actif        | Arrêtez-le, ou lancez `npm run dev:api` et `npm run dev:app` séparément                                           |
-| `Can't find meta/_journal.json file`                         | Métadonnées de migration manquantes     | Mettez à jour le dépôt puis `npm ci` ; sinon `npm run db:push`                                                    |
-| `409 — Un rapport existe déjà pour cette date`               | Un rapport existe déjà pour ce jour     | Ouvrez le rapport existant (`data.reportId`) ou choisissez une autre date                                         |
-| `400 — Le champ reportDate est obligatoire`                  | Date absente de la requête              | Fournissez `reportDate` au format `YYYY-MM-DD`                                                                    |
-| `415 — Aperçu indisponible pour ce type de fichier`          | Type non prévisualisable                | Utilisez `/api/attachments/:id/download`                                                                          |
-| `Fichier trop volumineux`                                    | Dépassement de `MAX_FILE_SIZE`          | Ajustez `MAX_FILE_SIZE` dans `.env` puis redémarrez                                                               |
-| `npm run dev` ne démarre qu'un seul serveur                  | `&` non supporté par le shell (Windows) | Utilisez WSL/Git Bash ou deux terminaux                                                                           |
-| Les pièces jointes disparaissent après redéploiement         | Disque non persistant                   | Configurez un volume persistant pour `UPLOAD_DIR`                                                                 |
+| Symptôme                                                     | Cause probable                           | Solution                                                                                                          |
+| ------------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL environment variable is not set`               | Fichier `.env` absent                    | `cp .env.example .env` puis relancer                                                                              |
+| `/api/health` renvoie `"database": "down"` ou `ECONNREFUSED` | PostgreSQL pas démarré ou mauvaise URL   | `docker compose up -d --wait postgres` ; sinon vérifiez le port dans `DATABASE_URL` (`5433` Docker, `5432` local) |
+| Port `5433` déjà utilisé                                     | Un autre PostgreSQL écoute sur ce port   | Modifiez le mapping dans `docker-compose.yml` **et** `DATABASE_URL` en conséquence                                |
+| Port `8080` ou `3001` déjà utilisé                           | Processus précédent encore actif         | Arrêtez-le, ou lancez `npm run dev:api` et `npm run dev:app` séparément                                           |
+| `Can't find meta/_journal.json file`                         | Métadonnées de migration manquantes      | Mettez à jour le dépôt puis `npm ci` ; sinon `npm run db:push`                                                    |
+| `409 — Un rapport existe déjà pour cette date`               | Un rapport existe déjà pour ce jour      | Ouvrez le rapport existant (`data.reportId`) ou choisissez une autre date                                         |
+| `400 — Données invalides — reportDate : Date obligatoire…`   | Date absente ou invalide                 | Fournissez `reportDate` au format `YYYY-MM-DD` valide                                                             |
+| `400 — Identifiant invalide`                                 | UUID de route mal formé                  | Utilisez l'identifiant renvoyé par l'API                                                                          |
+| `415 — Type de fichier non autorisé`                         | Extension/MIME hors allowlist            | Utilisez une image (sans SVG), un PDF, un document bureautique, un texte ou un ZIP                                |
+| `413 — Corps de requête trop volumineux`                     | Fichier ou sauvegarde trop lourd         | Ajustez `MAX_FILE_SIZE` / réduisez la sauvegarde (limite 100 Mo pour la restauration)                             |
+| `Fichier trop volumineux`                                    | Dépassement de `MAX_FILE_SIZE`           | Ajustez `MAX_FILE_SIZE` dans `.env` puis redémarrez                                                               |
+| Suite `services.integration.test.ts` ignorée                 | `TEST_DATABASE_URL` non défini           | Définissez-le vers une base de test dédiée (jamais la base réelle)                                                |
+| `pg_dump est introuvable` lors de `npm run db:backup`        | Client PostgreSQL absent                 | Installez `postgresql-client` ou lancez `pg_dump` depuis un conteneur/une machine équipée                         |
+| Docker : l'application redémarre en boucle                   | Base non prête ou `DATABASE_URL` erronée | Vérifiez `docker compose ps` et `docker compose logs app` ; le service attend `postgres` via `service_healthy`    |
+| Notifications/PWA indisponibles                              | Contexte non sécurisé (HTTP distant)     | Servez l'application en HTTPS (ou utilisez `localhost`)                                                           |
+| Les pièces jointes disparaissent après redéploiement         | Disque non persistant                    | Configurez un volume persistant pour `UPLOAD_DIR`                                                                 |
 
 Pour repartir d'une base propre avec Docker :
 

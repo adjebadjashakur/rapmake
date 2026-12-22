@@ -4,6 +4,29 @@
  */
 const API_BASE = "/api";
 
+async function readErrorMessage(res: Response): Promise<string> {
+  const fallback = `Erreur API : ${res.status}`;
+  try {
+    const payload = (await res.json()) as {
+      message?: string;
+      statusMessage?: string;
+      error?: string | { message?: string };
+    };
+    if (typeof payload.message === "string" && payload.message) {
+      return payload.message;
+    }
+    if (typeof payload.statusMessage === "string" && payload.statusMessage) {
+      return payload.statusMessage;
+    }
+    if (typeof payload.error === "string" && payload.error) {
+      return payload.error;
+    }
+    return fallback;
+  } catch {
+    return res.statusText || fallback;
+  }
+}
+
 async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
@@ -14,11 +37,12 @@ async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(error.message || `Erreur API : ${res.status}`);
+    throw new Error(await readErrorMessage(res));
   }
 
   if (res.status === 204) return undefined as T;
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) return (await res.text()) as T;
   return res.json();
 }
 
@@ -35,10 +59,45 @@ export async function apiSaveProfile(profile: ProfileInput) {
   });
 }
 
+export type LogoKind = "company" | "school";
+
+export function apiLogoUrl(kind: LogoKind, cacheKey?: string | number) {
+  const base = `${API_BASE}/profile/logo/${kind}`;
+  return cacheKey !== undefined ? `${base}?v=${cacheKey}` : base;
+}
+
+export async function apiUploadLogo(kind: LogoKind, file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE}/profile/logo/${kind}`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as Profile;
+}
+
+export async function apiDeleteLogo(kind: LogoKind) {
+  return fetchApi<Profile | { success: true }>(`/profile/logo/${kind}`, {
+    method: "DELETE",
+  });
+}
+
 /* ------------------------------ Rapports ------------------------------- */
 
-export async function apiGetReports() {
-  return fetchApi<DailyReport[]>("/reports");
+export async function apiGetReports(filters?: {
+  from?: string;
+  to?: string;
+  status?: ReportStatus;
+  q?: string;
+}) {
+  const params = new URLSearchParams();
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  if (filters?.status) params.set("status", filters.status);
+  if (filters?.q) params.set("q", filters.q);
+  const query = params.toString();
+  return fetchApi<DailyReport[]>(`/reports${query ? `?${query}` : ""}`);
 }
 
 export async function apiGetReport(id: string) {
@@ -70,6 +129,140 @@ export async function apiDeleteReport(id: string) {
   return fetchApi<void>(`/reports/${id}`, { method: "DELETE" });
 }
 
+/* ------------------------------ Modèles ------------------------------- */
+
+export async function apiGetTemplates() {
+  return fetchApi<ReportTemplate[]>("/templates");
+}
+
+export async function apiCreateTemplate(input: {
+  name: string;
+  tasks: string[];
+  technologies: string[];
+}) {
+  return fetchApi<ReportTemplate>("/templates", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiDeleteTemplate(id: string) {
+  return fetchApi<void>(`/templates/${id}`, { method: "DELETE" });
+}
+
+/* --------------------------- Dossier de stage --------------------------- */
+
+export async function apiGetStageDocuments() {
+  return fetchApi<StageDocument[]>("/stage/documents");
+}
+
+export async function apiCreateStageDocument(input: StageDocumentInput) {
+  return fetchApi<StageDocument>("/stage/documents", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiUpdateStageDocument(
+  id: string,
+  input: Partial<StageDocumentInput>,
+) {
+  return fetchApi<StageDocument>(`/stage/documents/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiDeleteStageDocument(id: string) {
+  return fetchApi<void>(`/stage/documents/${id}`, { method: "DELETE" });
+}
+
+export async function apiUploadStageDocumentFile(id: string, file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE}/stage/documents/${id}/file`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as StageDocument;
+}
+
+export async function apiDeleteStageDocumentFile(id: string) {
+  return fetchApi<StageDocument>(`/stage/documents/${id}/file`, {
+    method: "DELETE",
+  });
+}
+
+export function apiStageDocumentFileUrl(id: string, preview = false) {
+  return `${API_BASE}/stage/documents/${id}/file${preview ? "?preview=true" : ""}`;
+}
+
+export async function apiGetStageMilestones() {
+  return fetchApi<StageMilestone[]>("/stage/milestones");
+}
+
+export async function apiCreateStageMilestone(input: StageMilestoneInput) {
+  return fetchApi<StageMilestone>("/stage/milestones", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiUpdateStageMilestone(
+  id: string,
+  input: Partial<StageMilestoneInput>,
+) {
+  return fetchApi<StageMilestone>(`/stage/milestones/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiDeleteStageMilestone(id: string) {
+  return fetchApi<void>(`/stage/milestones/${id}`, { method: "DELETE" });
+}
+
+export async function apiGetTimesheet(month: string) {
+  return fetchApi<Timesheet>(
+    `/stage/timesheet?month=${encodeURIComponent(month)}`,
+  );
+}
+
+export async function apiSaveStageDay(input: StageDayInput) {
+  return fetchApi<StageDay>("/stage/days", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiDeleteStageDay(dayDate: string) {
+  return fetchApi<void>(`/stage/days/${encodeURIComponent(dayDate)}`, {
+    method: "DELETE",
+  });
+}
+
+/* ------------------------------ Sauvegarde ----------------------------- */
+
+export type BackupRestoreResult = {
+  success: boolean;
+  profileRestored: number;
+  reportsRestored: number;
+  attachmentsRestored: number;
+  templatesRestored: number;
+  logosRestored: number;
+  stageDocumentsRestored: number;
+  stageMilestonesRestored: number;
+  stageDaysRestored: number;
+};
+
+export async function apiRestoreBackup(payload: unknown) {
+  return fetchApi<BackupRestoreResult>("/backup/restore", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 /* --------------------------- Pièces jointes ---------------------------- */
 
 export async function apiGetAttachments(reportId: string) {
@@ -92,8 +285,7 @@ export async function apiUploadAttachment(reportId: string, file: File) {
   });
 
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(error.message || `Échec de l'envoi : ${res.status}`);
+    throw new Error(await readErrorMessage(res));
   }
 
   return res.json() as Promise<Attachment>;
@@ -123,6 +315,37 @@ export function apiWeeklyPdfUrl(from: string, to: string, weekNo?: number) {
   return `${API_BASE}/pdf/weekly?${params.toString()}`;
 }
 
+export function apiTimesheetPdfUrl(month: string, preview = false) {
+  const params = new URLSearchParams({ month });
+  if (preview) params.set("preview", "true");
+  return `${API_BASE}/pdf/timesheet?${params.toString()}`;
+}
+
+export function apiSynthesisPdfUrl(
+  from?: string,
+  to?: string,
+  preview = false,
+) {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (preview) params.set("preview", "true");
+  const query = params.toString();
+  return `${API_BASE}/pdf/synthesis${query ? `?${query}` : ""}`;
+}
+
+export function apiExportUrl(
+  format: "markdown" | "csv" | "zip",
+  filters?: { from?: string; to?: string; status?: ReportStatus },
+) {
+  const params = new URLSearchParams();
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  if (filters?.status) params.set("status", filters.status);
+  const query = params.toString();
+  return `${API_BASE}/export/${format}${query ? `?${query}` : ""}`;
+}
+
 export function apiBackupUrl() {
   return `${API_BASE}/backup`;
 }
@@ -143,11 +366,22 @@ export type Profile = {
   endDate: string | null;
   subject: string | null;
   project: string | null;
+  school: string | null;
+  diploma: string | null;
+  pedagogicalTutor: string | null;
+  weeklyHours: number | null;
+  targetHours: number | null;
+  remotePolicy: string | null;
+  companyLogo: string | null;
+  schoolLogo: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
-export type ProfileInput = Omit<Profile, "id" | "createdAt" | "updatedAt">;
+export type ProfileInput = Omit<
+  Profile,
+  "id" | "createdAt" | "updatedAt" | "companyLogo" | "schoolLogo"
+>;
 
 export type ReportStatus = "brouillon" | "termine" | "archive";
 
@@ -173,6 +407,15 @@ export type DailyReport = {
 
 export type ReportInput = Omit<DailyReport, "id" | "createdAt" | "updatedAt">;
 
+export type ReportTemplate = {
+  id: string;
+  name: string;
+  tasks: string[];
+  technologies: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Attachment = {
   id: string;
   reportId: string;
@@ -181,4 +424,110 @@ export type Attachment = {
   fileSize: number;
   filePath: string;
   createdAt: string;
+};
+
+/* --------------------------- Types dossier ------------------------------ */
+
+export type StageDocumentCategory =
+  | "convention"
+  | "attestation"
+  | "livret"
+  | "rapport"
+  | "evaluation"
+  | "checklist"
+  | "autre";
+
+export type StageDocumentStatus = "a_faire" | "en_cours" | "valide";
+
+export type StageDocument = {
+  id: string;
+  name: string;
+  category: StageDocumentCategory;
+  status: StageDocumentStatus;
+  dueDate: string | null;
+  notes: string | null;
+  fileName: string | null;
+  fileType: string | null;
+  fileSize: number | null;
+  filePath: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type StageDocumentInput = {
+  name: string;
+  category?: StageDocumentCategory;
+  status?: StageDocumentStatus;
+  dueDate?: string | null;
+  notes?: string | null;
+};
+
+export type StageMilestoneStatus = "a_faire" | "en_cours" | "termine";
+
+export type StageMilestone = {
+  id: string;
+  title: string;
+  description: string | null;
+  dueDate: string | null;
+  status: StageMilestoneStatus;
+  progress: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type StageMilestoneInput = {
+  title: string;
+  description?: string | null;
+  dueDate?: string | null;
+  status?: StageMilestoneStatus;
+  progress?: number;
+};
+
+export type StageDayKind =
+  "presentiel" | "teletravail" | "absence" | "conge" | "ferie";
+
+export type StageDay = {
+  id: string;
+  dayDate: string;
+  kind: StageDayKind;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type StageDayInput = {
+  dayDate: string;
+  kind: StageDayKind;
+  note?: string | null;
+};
+
+export type TimesheetStatus = StageDayKind | "non_renseigne" | "a_completer";
+
+export type TimesheetRow = {
+  date: string;
+  weekday: string;
+  reportId: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  hours: number;
+  kind: StageDayKind | null;
+  status: TimesheetStatus;
+  label: string;
+  note: string | null;
+  isWorked: boolean;
+  isRemote: boolean;
+  isAbsent: boolean;
+};
+
+export type Timesheet = {
+  month: string;
+  label: string;
+  rows: TimesheetRow[];
+  totals: {
+    workedDays: number;
+    remoteDays: number;
+    absentDays: number;
+    hours: number;
+    reportCount: number;
+  };
 };

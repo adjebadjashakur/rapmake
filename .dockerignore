@@ -1,0 +1,16 @@
+node_modules
+.output
+.nitro
+.tanstack
+dist
+coverage
+.git
+.github
+uploads
+backups
+debug
+.env
+.env.*
+*.log
+AGENTS.md
+ANALYSE_PDF_STYLE.md

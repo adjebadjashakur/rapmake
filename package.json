@@ -4,7 +4,7 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "dev": "npm run dev:api & npm run dev:app",
+    "dev": "concurrently -k -n api,app -c blue,green \"npm:dev:api\" \"npm:dev:app\"",
     "dev:app": "vite dev",
     "dev:api": "nitro dev --port 3001",
     "build": "vite build",
@@ -12,13 +12,17 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:migrate": "node --env-file=.env --import tsx server/db/migrate.ts",
+    "db:migrate": "node --env-file-if-exists=.env --import tsx server/db/migrate-cli.ts",
     "db:studio": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "typecheck:app": "tsc --noEmit",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
+    "start": "node .output/server/index.mjs",
+    "db:backup": "bash scripts/backup-db.sh"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.8",
@@ -39,7 +43,8 @@
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.2.1",
-    "tw-animate-css": "^1.3.4"
+    "tw-animate-css": "^1.3.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",
@@ -51,6 +56,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "concurrently": "^10.1.0",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.32.0",
     "eslint-config-prettier": "^10.1.1",

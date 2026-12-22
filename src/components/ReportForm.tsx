@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { BookmarkPlus, Check, Plus, Trash2, X } from "lucide-react";
-import type { ReportInput, ReportStatus } from "@/lib/api";
-import { DEFAULT_TASKS, DEFAULT_TECHS } from "@/lib/report";
+import { toast } from "sonner";
 import {
-  readReportTemplates,
-  writeReportTemplates,
+  apiCreateTemplate,
+  apiDeleteTemplate,
+  apiGetTemplates,
+  type ReportInput,
+  type ReportStatus,
   type ReportTemplate,
-} from "@/lib/report-templates";
+} from "@/lib/api";
+import { DEFAULT_TASKS, DEFAULT_TECHS } from "@/lib/report";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,7 +46,21 @@ export function ReportForm({
   latestReport.current = report;
 
   useEffect(() => {
-    setTemplates(readReportTemplates());
+    let active = true;
+    apiGetTemplates()
+      .then((items) => {
+        if (active) setTemplates(items);
+      })
+      .catch((error) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Impossible de charger les modèles",
+        );
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -74,21 +91,25 @@ export function ReportForm({
     if (key === "reportDate") onDateChange?.(value as string);
   };
 
-  function saveTemplate() {
+  async function saveTemplate() {
     const name = templateName.trim();
     if (!name) return;
-    const template: ReportTemplate = {
-      id: crypto.randomUUID(),
-      name,
-      tasks: report.tasks,
-      technologies: report.technologies,
-    };
-    const next = [...templates, template];
-    writeReportTemplates(next);
-    setTemplates(next);
-    setSelectedTemplateId(template.id);
-    setTemplateName("");
-    setShowTemplateSave(false);
+    try {
+      const template = await apiCreateTemplate({
+        name,
+        tasks: report.tasks,
+        technologies: report.technologies,
+      });
+      setTemplates((previous) => [template, ...previous]);
+      setSelectedTemplateId(template.id);
+      setTemplateName("");
+      setShowTemplateSave(false);
+      toast.success("Modèle enregistré");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Échec de l'enregistrement",
+      );
+    }
   }
 
   function applyTemplate(id: string) {
@@ -106,11 +127,20 @@ export function ReportForm({
     setAutoSaveState("idle");
   }
 
-  function deleteTemplate() {
-    const next = templates.filter((item) => item.id !== selectedTemplateId);
-    writeReportTemplates(next);
-    setTemplates(next);
-    setSelectedTemplateId("");
+  async function deleteTemplate() {
+    if (!selectedTemplateId) return;
+    try {
+      await apiDeleteTemplate(selectedTemplateId);
+      setTemplates((previous) =>
+        previous.filter((item) => item.id !== selectedTemplateId),
+      );
+      setSelectedTemplateId("");
+      toast.success("Modèle supprimé");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Échec de la suppression",
+      );
+    }
   }
 
   const txt = (key: keyof ReportInput) => ({
@@ -153,7 +183,7 @@ export function ReportForm({
             ))}
           </select>
           <p className="mt-1 text-xs text-muted-foreground">
-            Modèles enregistrés sur cet appareil.
+            Modèles enregistrés dans votre espace.
           </p>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 sm:mt-0">
@@ -171,7 +201,7 @@ export function ReportForm({
               type="button"
               variant="ghost"
               size="icon"
-              onClick={deleteTemplate}
+              onClick={() => void deleteTemplate()}
               aria-label="Supprimer le modèle sélectionné"
             >
               <Trash2 />
@@ -189,14 +219,14 @@ export function ReportForm({
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  saveTemplate();
+                  void saveTemplate();
                 }
               }}
             />
             <Button
               type="button"
               size="sm"
-              onClick={saveTemplate}
+              onClick={() => void saveTemplate()}
               disabled={!templateName.trim()}
             >
               Enregistrer

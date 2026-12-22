@@ -5,6 +5,7 @@ import {
   FileText,
   CalendarRange,
   CalendarDays,
+  GraduationCap,
   Settings,
   Plus,
 } from "lucide-react";
@@ -12,17 +13,39 @@ import { apiGetProfile, type Profile } from "@/lib/api";
 import { fullName } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/BrandMark";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export const Route = createFileRoute("/_authenticated")({
   component: Layout,
 });
 
 const NAV = [
-  { to: "/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
-  { to: "/reports", label: "Rapports journaliers", icon: FileText },
-  { to: "/weekly", label: "Rapports hebdo", icon: CalendarRange },
-  { to: "/calendar", label: "Calendrier", icon: CalendarDays },
-  { to: "/settings", label: "Paramètres", icon: Settings },
+  {
+    to: "/dashboard",
+    label: "Tableau de bord",
+    short: "Tableau",
+    icon: LayoutDashboard,
+  },
+  {
+    to: "/reports",
+    label: "Rapports journaliers",
+    short: "Rapports",
+    icon: FileText,
+  },
+  {
+    to: "/weekly",
+    label: "Rapports hebdo",
+    short: "Hebdo",
+    icon: CalendarRange,
+  },
+  { to: "/calendar", label: "Calendrier", short: "Agenda", icon: CalendarDays },
+  {
+    to: "/dossier",
+    label: "Dossier de stage",
+    short: "Dossier",
+    icon: GraduationCap,
+  },
+  { to: "/settings", label: "Paramètres", short: "Réglages", icon: Settings },
 ] as const;
 
 function Layout() {
@@ -36,6 +59,12 @@ function Layout() {
 
   return (
     <div className="flex min-h-screen">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+      >
+        Aller au contenu principal
+      </a>
       <aside className="sticky top-0 hidden h-screen w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-5 py-6 text-sidebar-foreground md:flex">
         <Link to="/dashboard" className="mb-10 flex items-center gap-3 px-2">
           <BrandMark className="h-10 w-10 text-sidebar-primary" />
@@ -69,6 +98,12 @@ function Layout() {
             </Link>
           ))}
         </nav>
+        <div className="mb-3 mt-3 flex items-center justify-between border-t border-sidebar-border px-2 pt-3">
+          <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-sidebar-foreground/40">
+            Apparence
+          </span>
+          <ThemeToggle className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+        </div>
         <div className="flex items-center gap-3 rounded-2xl border border-sidebar-border bg-sidebar-accent/60 p-3 text-sm">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sidebar-primary/15 text-sm font-bold text-sidebar-primary">
             {(profile?.firstName?.[0] || "S").toUpperCase()}
@@ -92,33 +127,38 @@ function Layout() {
             <BrandMark className="h-8 w-8 text-primary" />
             rap<span className="text-primary">Make</span>
           </Link>
-          <Button asChild size="sm">
-            <Link to="/reports/new">
-              <Plus /> Nouveau rapport
-            </Link>
-          </Button>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <Button asChild size="sm">
+              <Link to="/reports/new">
+                <Plus /> Nouveau rapport
+              </Link>
+            </Button>
+          </div>
         </header>
         <nav
           aria-label="Navigation principale"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-2 shadow-[0_-8px_30px_-20px_rgba(15,23,42,0.3)] backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-2 shadow-[0_-8px_30px_-20px_rgba(15,23,42,0.3)] backdrop-blur-xl md:hidden"
         >
           {NAV.map((item) => (
             <Link
               key={item.to}
               to={item.to}
-              className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-semibold text-muted-foreground"
+              className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 text-[9px] font-semibold text-muted-foreground"
               activeProps={{
                 className: "!text-primary",
               }}
             >
               <item.icon className="h-5 w-5" />{" "}
-              <span className="truncate">
-                {item.label.replace(" journaliers", "")}
-              </span>
+              <span className="truncate">{item.short}</span>
             </Link>
           ))}
         </nav>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 sm:px-6 md:px-10 md:py-10">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 outline-none sm:px-6 md:px-10 md:py-10"
+        >
           <Outlet />
         </main>
       </div>

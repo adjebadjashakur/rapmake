@@ -1,24 +1,15 @@
-import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { getDb, getPool, closePool } from "./client";
+import { getDb } from "./client";
 
-export async function runMigrations() {
-  console.log("Running database migrations...");
-  try {
-    const db = getDb();
-    await migrate(db, { migrationsFolder: "./server/db/migrations" });
-    console.log("Migrations completed successfully");
-  } catch (error) {
-    console.error("Migration failed:", error);
-    throw error;
-  } finally {
-    await closePool();
-  }
+export function getMigrationsFolder(): string {
+  return resolve(process.env["MIGRATIONS_DIR"] || "server/db/migrations");
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
-  runMigrations().catch(() => process.exit(1));
+/**
+ * Applique les migrations Drizzle en attente (sans fermer le pool).
+ * Utilisé par `ensureSchema()` et par la CLI `migrate-cli.ts`.
+ */
+export async function applyMigrations(): Promise<void> {
+  await migrate(getDb(), { migrationsFolder: getMigrationsFolder() });
 }

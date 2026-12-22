@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, types, tests et build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rapmaker
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/rapmaker
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/rapmaker
+      UPLOAD_DIR: ./uploads
+      MAX_FILE_SIZE: "10485760"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier le format et le lint
+        run: npm run lint
+
+      - name: Vérifier les types (front et serveur)
+        run: npm run typecheck
+
+      - name: Appliquer les migrations
+        run: npm run db:migrate
+
+      - name: Lancer les tests (unitaires + intégration PostgreSQL)
+        run: npm test
+
+      - name: Construire l'application
+        run: npm run build
+
+      - name: Vérifier l'image Docker
+        run: docker build -t rapmake:ci .

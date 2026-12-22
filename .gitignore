@@ -16,6 +16,7 @@ dist/
 
 # Données locales
 uploads/
+backups/
 debug/
 
 # Logs

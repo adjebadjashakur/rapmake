@@ -10,5 +10,7 @@ export default defineEventHandler(async (event) => {
     "Content-Disposition",
     `attachment; filename="rapmake-sauvegarde-${date}.json"`,
   );
+  setHeader(event, "X-Content-Type-Options", "nosniff");
+  setHeader(event, "Cache-Control", "no-store");
   return backup;
 });

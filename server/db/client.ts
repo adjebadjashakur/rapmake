@@ -6,7 +6,7 @@ let pool: Pool | null = null;
 let db: ReturnType<typeof drizzle> | null = null;
 
 function getDatabaseUrl(): string {
-  const url = process.env.DATABASE_URL;
+  const url = process.env["DATABASE_URL"];
   if (!url) {
     throw new Error("DATABASE_URL environment variable is not set");
   }
@@ -34,7 +34,7 @@ export function getDb() {
   if (!db) {
     db = drizzle(getPool(), {
       schema,
-      logger: process.env.NODE_ENV === "development",
+      logger: process.env["NODE_ENV"] === "development",
     });
   }
   return db;

@@ -10,20 +10,35 @@ import {
   UserCog,
   FileText,
   CalendarCheck2,
+  Clock,
+  GraduationCap,
   PenLine,
   Hand,
 } from "lucide-react";
 import {
   apiGetProfile,
   apiGetReports,
+  apiGetStageDocuments,
+  apiGetStageMilestones,
   type DailyReport,
   type Profile,
+  type StageDocument,
+  type StageMilestone,
 } from "@/lib/api";
 import { fmtLong, iso, weekDays } from "@/lib/dates";
 import { STATUS_LABEL } from "@/lib/format";
+import {
+  countOverdue,
+  documentsSummary,
+  formatHours,
+  hoursProgress,
+  milestonesSummary,
+  totalHoursFromReports,
+} from "@/lib/stage";
 import { Button } from "@/components/ui/button";
 import { Loader } from "@/components/Loader";
 import { readReminderSettings } from "@/lib/reminders";
+import { showLocalNotification } from "@/lib/pwa";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -47,14 +62,25 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 function Dashboard() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [reports, setReports] = useState<DailyReport[]>([]);
+  const [documents, setDocuments] = useState<StageDocument[]>([]);
+  const [milestones, setMilestones] = useState<StageMilestone[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([apiGetProfile(), apiGetReports()])
-      .then(([loadedProfile, loadedReports]) => {
-        setProfile(loadedProfile);
-        setReports(loadedReports);
-      })
+    Promise.all([
+      apiGetProfile(),
+      apiGetReports(),
+      apiGetStageDocuments(),
+      apiGetStageMilestones(),
+    ])
+      .then(
+        ([loadedProfile, loadedReports, loadedDocuments, loadedMilestones]) => {
+          setProfile(loadedProfile);
+          setReports(loadedReports);
+          setDocuments(loadedDocuments);
+          setMilestones(loadedMilestones);
+        },
+      )
       .catch((error) => console.error(error))
       .finally(() => setLoading(false));
   }, []);
@@ -76,13 +102,15 @@ function Dashboard() {
       const key = `rapmake.reminder-shown.${today}`;
       if (localStorage.getItem(key)) return;
       localStorage.setItem(key, "1");
-      if ("Notification" in window && Notification.permission === "granted") {
-        new Notification("Rapport du jour", {
-          body: "Pensez à compléter votre rapport de stage.",
-        });
-      } else {
-        toast.info("Pensez à compléter votre rapport de stage aujourd'hui.");
-      }
+      void showLocalNotification("Rapport du jour", {
+        body: "Pensez à compléter votre rapport de stage.",
+        icon: "/icon-192.png",
+        tag: "rapmake-daily-reminder",
+      }).then((shown) => {
+        if (!shown) {
+          toast.info("Pensez à compléter votre rapport de stage aujourd'hui.");
+        }
+      });
     };
     checkReminder();
     const timer = window.setInterval(checkReminder, 60_000);
@@ -135,6 +163,11 @@ function Dashboard() {
         Math.round((documentedStageDays / elapsedStageDays.length) * 100),
       )
     : 0;
+  const totalHours = totalHoursFromReports(reports);
+  const hourStats = hoursProgress(totalHours, profile?.targetHours);
+  const docStats = documentsSummary(documents);
+  const milestoneStats = milestonesSummary(milestones);
+  const overdue = countOverdue(documents, milestones, today);
 
   return (
     <div className="space-y-8">
@@ -168,7 +201,10 @@ function Dashboard() {
         </div>
       </section>
 
-      {!profile?.firstName && (
+      {(!profile?.firstName ||
+        !profile?.school ||
+        !profile?.startDate ||
+        !profile?.endDate) && (
         <Link
           to="/settings"
           className="flex items-center gap-4 rounded-lg border border-accent/40 bg-accent/10 p-4 hover:bg-accent/15"
@@ -179,7 +215,8 @@ function Dashboard() {
               Complétez vos informations de stage
             </div>
             <div className="text-sm text-muted-foreground">
-              Elles apparaîtront automatiquement dans vos PDF.
+              Elles apparaîtront automatiquement dans vos PDF et votre dossier
+              de stage.
             </div>
           </div>
           <ArrowRight className="h-4 w-4" />
@@ -206,6 +243,107 @@ function Dashboard() {
           detail="À finaliser"
         />
       </div>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-3xl border bg-card p-6 shadow-sm">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                Heures réalisées
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-bold">
+                {formatHours(totalHours)}
+              </h2>
+            </div>
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <Clock className="h-5 w-5" />
+            </span>
+          </div>
+          {profile?.targetHours ? (
+            <>
+              <div
+                className="mt-4 h-3 overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-label="Progression des heures"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={hourStats.percent}
+              >
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{ width: `${hourStats.percent}%` }}
+                />
+              </div>
+              <p className="mt-3 text-sm text-muted-foreground">
+                {hourStats.percent} % de l'objectif de{" "}
+                {formatHours(profile.targetHours)}
+                {hourStats.remaining !== null
+                  ? ` · reste ${formatHours(hourStats.remaining)}`
+                  : ""}
+                .
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Définissez votre objectif d'heures dans les paramètres pour suivre
+              votre progression.{" "}
+              <Link
+                to="/settings"
+                className="font-semibold text-primary hover:underline"
+              >
+                Paramètres
+              </Link>
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-3xl border bg-card p-6 shadow-sm">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                Dossier de stage
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-bold">
+                {docStats.valide} / {docStats.total} documents validés
+              </h2>
+            </div>
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <GraduationCap className="h-5 w-5" />
+            </span>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+            <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">
+              {docStats.aFaire} à faire
+            </span>
+            <span className="rounded-full bg-accent/15 px-3 py-1 text-accent">
+              {docStats.enCours} en cours
+            </span>
+            <span className="rounded-full bg-primary/10 px-3 py-1 text-primary">
+              {milestoneStats.termines} / {milestoneStats.total} jalons terminés
+            </span>
+            {overdue > 0 && (
+              <span className="rounded-full bg-destructive/10 px-3 py-1 text-destructive">
+                {overdue} échéance{overdue > 1 ? "s" : ""} dépassée
+                {overdue > 1 ? "s" : ""}
+              </span>
+            )}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <Link
+              to="/dossier"
+              className="text-sm font-medium text-accent hover:underline"
+            >
+              Ouvrir le dossier de stage →
+            </Link>
+            <Link
+              to="/dossier"
+              className="text-xs font-medium text-muted-foreground hover:underline"
+            >
+              Relevé mensuel & exports
+            </Link>
+          </div>
+        </div>
+      </section>
 
       <section className="rounded-3xl border bg-card p-6 shadow-sm sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
