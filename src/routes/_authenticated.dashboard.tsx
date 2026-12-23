@@ -11,21 +11,24 @@ import {
   FileText,
   CalendarCheck2,
   Clock,
+  FolderKanban,
   GraduationCap,
   PenLine,
   Hand,
 } from "lucide-react";
 import {
   apiGetProfile,
+  apiGetProjects,
   apiGetReports,
   apiGetStageDocuments,
   apiGetStageMilestones,
   type DailyReport,
   type Profile,
+  type Project,
   type StageDocument,
   type StageMilestone,
 } from "@/lib/api";
-import { fmtLong, iso, weekDays } from "@/lib/dates";
+import { fmtLong, fmtShort, iso, weekDays } from "@/lib/dates";
 import { STATUS_LABEL } from "@/lib/format";
 import {
   countOverdue,
@@ -62,6 +65,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 function Dashboard() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [reports, setReports] = useState<DailyReport[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [documents, setDocuments] = useState<StageDocument[]>([]);
   const [milestones, setMilestones] = useState<StageMilestone[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,13 +74,21 @@ function Dashboard() {
     Promise.all([
       apiGetProfile(),
       apiGetReports(),
+      apiGetProjects(),
       apiGetStageDocuments(),
       apiGetStageMilestones(),
     ])
       .then(
-        ([loadedProfile, loadedReports, loadedDocuments, loadedMilestones]) => {
+        ([
+          loadedProfile,
+          loadedReports,
+          loadedProjects,
+          loadedDocuments,
+          loadedMilestones,
+        ]) => {
           setProfile(loadedProfile);
           setReports(loadedReports);
+          setProjects(loadedProjects);
           setDocuments(loadedDocuments);
           setMilestones(loadedMilestones);
         },
@@ -120,7 +132,21 @@ function Dashboard() {
   if (loading) return <Loader />;
 
   const today = iso(new Date());
-  const todayReport = reports.find((r) => r.reportDate === today);
+  const todayReports = reports.filter((r) => r.reportDate === today);
+  const projectById = new Map(projects.map((project) => [project.id, project]));
+  const projectStats = projects.map((project) => {
+    const projectReports = reports.filter(
+      (report) => report.projectId === project.id,
+    );
+    const lastReport = projectReports[0];
+    return {
+      project,
+      count: projectReports.length,
+      hours: totalHoursFromReports(projectReports),
+      lastDate: lastReport?.reportDate ?? null,
+    };
+  });
+  const unassignedCount = reports.filter((report) => !report.projectId).length;
   const dates = new Set(reports.map((r) => r.reportDate));
   const weeks = new Set(
     reports.map((r) =>
@@ -395,6 +421,110 @@ function Dashboard() {
         )}
       </section>
 
+      <section className="rounded-3xl border bg-card p-6 shadow-sm sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <FolderKanban className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                Suivi parallèle
+              </p>
+              <h2 className="mt-0.5 text-xl font-bold">Suivi par projet</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Comparez le nombre de rapports et les heures réalisées pour
+                chaque projet suivi sur la même période.
+              </p>
+            </div>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/config">
+              <FolderKanban className="h-4 w-4" /> Gérer les projets
+            </Link>
+          </Button>
+        </div>
+        {projects.length === 0 ? (
+          <p className="mt-5 rounded-2xl border border-dashed bg-background/40 px-4 py-5 text-sm text-muted-foreground">
+            Créez un ou deux projets dans la{" "}
+            <Link
+              to="/config"
+              className="font-semibold text-primary hover:underline"
+            >
+              configuration
+            </Link>{" "}
+            pour suivre leur avancement séparément dans vos rapports et vos PDF.
+          </p>
+        ) : (
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {projectStats.map(({ project, count, hours, lastDate }) => (
+              <Link
+                key={project.id}
+                to="/reports"
+                search={{ projectId: project.id }}
+                className={`block rounded-2xl border bg-background/50 p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${project.archived ? "opacity-70" : ""}`}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="h-3 w-3 shrink-0 rounded-full border"
+                    style={{ backgroundColor: project.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-semibold">{project.name}</span>
+                  {project.code && (
+                    <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      {project.code}
+                    </span>
+                  )}
+                  {project.archived && (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      Archivé
+                    </span>
+                  )}
+                </div>
+                <div className="mt-3 flex items-baseline gap-3">
+                  <span className="font-display text-2xl font-bold">
+                    {count}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    rapport{count > 1 ? "s" : ""} · {formatHours(hours)}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {lastDate
+                    ? `Dernier rapport : ${fmtShort(lastDate)}`
+                    : "Aucun rapport pour ce projet"}
+                </p>
+              </Link>
+            ))}
+            {unassignedCount > 0 && (
+              <Link
+                to="/reports"
+                search={{ projectId: "none" }}
+                className="block rounded-2xl border border-dashed bg-background/40 p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded-full border bg-muted" />
+                  <span className="font-semibold">Sans projet</span>
+                </div>
+                <div className="mt-3 flex items-baseline gap-3">
+                  <span className="font-display text-2xl font-bold">
+                    {unassignedCount}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    rapport{unassignedCount > 1 ? "s" : ""} général
+                    {unassignedCount > 1 ? "ux" : ""}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Attribuez-les à un projet depuis leur fiche.
+                </p>
+              </Link>
+            )}
+          </div>
+        )}
+      </section>
+
       <div className="min-w-0 rounded-3xl border bg-card p-6 shadow-sm sm:p-7">
         <div className="flex items-center gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary/10 text-primary">
@@ -407,24 +537,52 @@ function Dashboard() {
             <h2 className="text-xl font-bold">Rapport du jour</h2>
           </div>
         </div>
-        {todayReport ? (
-          <div className="mt-4 flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <p
-              title={todayReport.keyUpdate || "Rapport enregistré"}
-              className="line-clamp-3 min-w-0 max-w-full flex-1 break-words text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"
-            >
-              {todayReport.keyUpdate || "Rapport enregistré"}
-            </p>
-            <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end">
-              <span className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground">
-                {STATUS_LABEL[todayReport.status]}
-              </span>
-              <Button asChild variant="outline" className="shrink-0">
-                <Link to="/reports/$id" params={{ id: todayReport.id }}>
-                  Ouvrir
-                </Link>
-              </Button>
-            </div>
+        {todayReports.length > 0 ? (
+          <div className="mt-4 space-y-3">
+            {todayReports.map((todayReport) => {
+              const project = todayReport.projectId
+                ? projectById.get(todayReport.projectId)
+                : null;
+              return (
+                <div
+                  key={todayReport.id}
+                  className="flex min-w-0 flex-col items-start gap-4 rounded-2xl border bg-background/50 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                      {project ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-xs font-semibold">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: project.color }}
+                            aria-hidden="true"
+                          />
+                          {project.name}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
+                          Sans projet
+                        </span>
+                      )}
+                      <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground">
+                        {STATUS_LABEL[todayReport.status]}
+                      </span>
+                    </div>
+                    <p
+                      title={todayReport.keyUpdate || "Rapport enregistré"}
+                      className="line-clamp-3 min-w-0 max-w-full break-words text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"
+                    >
+                      {todayReport.keyUpdate || "Rapport enregistré"}
+                    </p>
+                  </div>
+                  <Button asChild variant="outline" className="shrink-0">
+                    <Link to="/reports/$id" params={{ id: todayReport.id }}>
+                      Ouvrir
+                    </Link>
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="mt-4 flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -487,8 +645,24 @@ function Dashboard() {
                 className="flex items-center justify-between gap-3 p-4 transition-colors hover:bg-muted/50 sm:px-5"
               >
                 <div className="min-w-0">
-                  <div className="font-medium capitalize">
-                    {fmtLong(report.reportDate)}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium capitalize">
+                      {fmtLong(report.reportDate)}
+                    </span>
+                    {report.projectId &&
+                      (() => {
+                        const project = projectById.get(report.projectId);
+                        return project ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-[11px] font-semibold">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: project.color }}
+                              aria-hidden="true"
+                            />
+                            {project.name}
+                          </span>
+                        ) : null;
+                      })()}
                   </div>
                   <div className="truncate text-sm text-muted-foreground">
                     {report.keyUpdate || report.summary || "—"}

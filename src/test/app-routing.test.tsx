@@ -29,6 +29,17 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).toBe("/_authenticated/dossier");
   });
 
+  it("expose la page de configuration des projets, chapitres et signature", () => {
+    const router = createRouter({
+      routeTree,
+      context: { queryClient: new QueryClient() },
+    });
+
+    const matches = router.matchRoutes("/config");
+
+    expect(matches.at(-1)?.routeId).toBe("/_authenticated/config");
+  });
+
   it("expose la page dédiée à l'apparence des PDF", () => {
     const router = createRouter({
       routeTree,

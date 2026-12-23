@@ -4,9 +4,11 @@ import { Download, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   apiDailyPdfUrl,
+  apiGetProjects,
   apiGetReports,
   apiSearchAttachmentReportIds,
   type DailyReport,
+  type Project,
   type ReportStatus,
 } from "@/lib/api";
 import { fmtLong } from "@/lib/dates";
@@ -16,6 +18,10 @@ import { Input } from "@/components/ui/input";
 import { Loader } from "@/components/Loader";
 
 export const Route = createFileRoute("/_authenticated/reports/")({
+  validateSearch: (search: Record<string, unknown>): { projectId?: string } => {
+    const projectId = search["projectId"];
+    return typeof projectId === "string" && projectId ? { projectId } : {};
+  },
   head: () => ({
     meta: [
       { title: "Historique des rapports — rapMake" },
@@ -40,9 +46,13 @@ const STATUS_STYLE: Record<ReportStatus, string> = {
 };
 
 function ReportsList() {
+  const search = Route.useSearch();
+  const [initialProjectId] = useState(() => search.projectId ?? "all");
   const [reports, setReports] = useState<DailyReport[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<ReportStatus | "all">("all");
+  const [projectFilter, setProjectFilter] = useState(initialProjectId);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -54,9 +64,11 @@ function ReportsList() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    apiGetReports()
-      .then((items) => {
-        if (active) setReports(items);
+    Promise.all([apiGetReports(), apiGetProjects()])
+      .then(([items, loadedProjects]) => {
+        if (!active) return;
+        setReports(items);
+        setProjects(loadedProjects);
       })
       .catch((error) => {
         if (active) {
@@ -73,7 +85,7 @@ function ReportsList() {
 
   useEffect(() => {
     setPage(1);
-  }, [query, status, from, to]);
+  }, [query, status, projectFilter, from, to]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -97,13 +109,32 @@ function ReportsList() {
     };
   }, [query]);
 
+  const projectById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+
   const filtered = useMemo(
     () =>
       reports.filter((report) => {
         if (status !== "all" && report.status !== status) return false;
+        if (projectFilter === "none" && report.projectId) return false;
+        if (
+          projectFilter !== "all" &&
+          projectFilter !== "none" &&
+          report.projectId !== projectFilter
+        ) {
+          return false;
+        }
         if (from && report.reportDate < from) return false;
         if (to && report.reportDate > to) return false;
         if (!query) return true;
+        const project = report.projectId
+          ? projectById.get(report.projectId)
+          : null;
+        const customValues = Object.values(report.customFields ?? {}).flatMap(
+          (value) => (Array.isArray(value) ? value : [value]),
+        );
         const haystack = [
           report.reportDate,
           new Date(`${report.reportDate}T00:00:00`).toLocaleDateString("fr-FR"),
@@ -111,8 +142,15 @@ function ReportsList() {
           report.summary,
           report.difficulties,
           report.solutions,
+          report.helpDetails,
+          report.comments,
+          project?.name,
+          project?.code,
           ...report.tasks,
           ...report.technologies,
+          ...(customValues.filter(
+            (value) => typeof value === "string",
+          ) as string[]),
         ]
           .join(" ")
           .toLowerCase();
@@ -121,7 +159,16 @@ function ReportsList() {
           attachmentMatches.has(report.id)
         );
       }),
-    [reports, status, from, to, query, attachmentMatches],
+    [
+      reports,
+      status,
+      projectFilter,
+      from,
+      to,
+      query,
+      attachmentMatches,
+      projectById,
+    ],
   );
 
   const PAGE_SIZE = 10;
@@ -167,7 +214,7 @@ function ReportsList() {
             <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" />
             <Input
               className="h-11 rounded-xl border-0 bg-muted/70 pl-10 shadow-none focus-visible:bg-background"
-              placeholder="Rechercher un contenu, une date ou un fichier…"
+              placeholder="Rechercher un contenu, une date, un projet ou un fichier…"
               aria-label="Rechercher dans les rapports et les pièces jointes"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -177,6 +224,32 @@ function ReportsList() {
             <strong className="text-foreground">{filtered.length}</strong>{" "}
             résultat{filtered.length > 1 ? "s" : ""} sur {reports.length}
           </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs font-semibold text-muted-foreground">
+            Projet
+            <select
+              aria-label="Filtrer par projet"
+              value={projectFilter}
+              onChange={(event) => setProjectFilter(event.target.value)}
+              className="mt-1 block h-10 w-56 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <option value="all">Tous les projets</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                  {project.code ? ` (${project.code})` : ""}
+                  {project.archived ? " — archivé" : ""}
+                </option>
+              ))}
+              {projectFilter !== "all" &&
+                projectFilter !== "none" &&
+                !projectById.has(projectFilter) && (
+                  <option value={projectFilter}>Projet sélectionné</option>
+                )}
+              <option value="none">Sans projet</option>
+            </select>
+          </label>
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
           <div
@@ -219,7 +292,11 @@ function ReportsList() {
                 className="mt-1 h-10 w-36"
               />
             </label>
-            {(from || to || status !== "all" || query) && (
+            {(from ||
+              to ||
+              status !== "all" ||
+              projectFilter !== "all" ||
+              query) && (
               <Button
                 type="button"
                 variant="ghost"
@@ -228,6 +305,7 @@ function ReportsList() {
                 onClick={() => {
                   setQuery("");
                   setStatus("all");
+                  setProjectFilter("all");
                   setFrom("");
                   setTo("");
                 }}
@@ -273,8 +351,25 @@ function ReportsList() {
                 params={{ id: report.id }}
                 className="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="font-medium capitalize">
-                  {fmtLong(report.reportDate)}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium capitalize">
+                    {fmtLong(report.reportDate)}
+                  </span>
+                  {(() => {
+                    const project = report.projectId
+                      ? projectById.get(report.projectId)
+                      : null;
+                    return project ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-[11px] font-semibold">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: project.color }}
+                          aria-hidden="true"
+                        />
+                        {project.name}
+                      </span>
+                    ) : null;
+                  })()}
                 </div>
                 <div className="truncate text-sm text-muted-foreground">
                   {report.keyUpdate || report.summary || "—"}

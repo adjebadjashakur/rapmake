@@ -32,7 +32,9 @@ const features = [
 
 function Brand({ accent, className }: { accent: string; className: string }) {
   return (
-    <div className={`flex items-center gap-3 font-display font-bold ${className}`}>
+    <div
+      className={`flex items-center gap-3 font-display font-bold ${className}`}
+    >
       <BrandMark className={`h-10 w-10 ${accent}`} />
       <span>
         rap<span className={accent}>Make</span>
@@ -56,7 +58,10 @@ function HomePage() {
             {features.map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-center gap-4">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-md border border-sidebar-border">
-                  <Icon aria-hidden="true" className="size-5 text-sidebar-primary" />
+                  <Icon
+                    aria-hidden="true"
+                    className="size-5 text-sidebar-primary"
+                  />
                 </span>
                 <span className="text-sidebar-foreground/80">{text}</span>
               </li>
@@ -74,7 +79,10 @@ function HomePage() {
       <main className="flex flex-col items-center p-6">
         <div className="my-auto w-full max-w-sm space-y-6 text-center">
           {/* Logo visible seulement quand le panneau de gauche est masqué */}
-          <Brand accent="text-primary" className="justify-center text-3xl lg:hidden" />
+          <Brand
+            accent="text-primary"
+            className="justify-center text-3xl lg:hidden"
+          />
 
           <div className="space-y-3">
             <h1 className="text-3xl font-bold">Bienvenue</h1>

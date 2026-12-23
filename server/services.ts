@@ -1,11 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  ilike,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { getDb } from "./db/client";
 import { ensureSchema } from "./db/ensureSchema";
 import {
   attachments,
   profiles,
+  projects,
   reportTemplates,
   reports,
   stageDays,
@@ -15,6 +27,7 @@ import {
 import type {
   Attachment,
   Profile,
+  Project,
   Report,
   ReportTemplateRow,
   StageDay,
@@ -24,6 +37,8 @@ import type {
 import type {
   BackupRestorePayload,
   LogoKind,
+  ProjectCreateInput,
+  ProjectUpdateInput,
   ReportCreateInput,
   ReportTemplateInput,
   ReportUpdateInput,
@@ -33,6 +48,7 @@ import type {
   StageMilestoneCreateInput,
   StageMilestoneUpdateInput,
 } from "./validation";
+import { resolveReportConfig } from "./utils/reportConfig";
 import {
   deleteFile,
   deleteReportDir,
@@ -70,6 +86,7 @@ import { createZip, type ZipEntry } from "./utils/zip";
 
 const REPORT_FIELDS = [
   "reportDate",
+  "projectId",
   "startTime",
   "endTime",
   "keyUpdate",
@@ -82,7 +99,24 @@ const REPORT_FIELDS = [
   "needsHelp",
   "helpDetails",
   "comments",
+  "customFields",
+  "includeSignature",
+  "signerName",
+  "signerRole",
+  "signatureDate",
+  "includeSupervisorSignature",
+  "supervisorSignerName",
+  "supervisorSignerRole",
+  "supervisorSignatureDate",
   "status",
+] as const;
+
+const PROJECT_FIELDS = [
+  "name",
+  "code",
+  "description",
+  "color",
+  "archived",
 ] as const;
 
 const PROFILE_FIELDS = [
@@ -104,7 +138,12 @@ const PROFILE_FIELDS = [
   "weeklyHours",
   "targetHours",
   "remotePolicy",
+  "signatureName",
+  "signatureRole",
+  "supervisorSignatureName",
+  "supervisorSignatureRole",
   "pdfSettings",
+  "reportConfig",
 ] as const;
 
 function pick(
@@ -246,6 +285,203 @@ export async function deleteProfileLogo(
   return rows[0] ?? null;
 }
 
+/* --------------------------- Signature du profil ------------------------ */
+
+export type ProfileSignatureKind = "intern" | "supervisor";
+
+function profileSignaturePath(
+  profile: Profile | null,
+  kind: ProfileSignatureKind,
+): string | null {
+  if (!profile) return null;
+  return kind === "supervisor"
+    ? profile.supervisorSignatureImage
+    : profile.signatureImage;
+}
+
+export async function getProfileSignature(
+  kind: ProfileSignatureKind = "intern",
+): Promise<{
+  buffer: Buffer;
+  fileType: string;
+  fileName: string;
+} | null> {
+  await ensureSchema();
+  const profile = await getProfile();
+  const path = profileSignaturePath(profile, kind);
+  if (!path) return null;
+  const buffer = getFileBuffer(path);
+  if (!buffer) return null;
+  return {
+    buffer,
+    fileType: getMimeTypeForStoredFile(path),
+    fileName: path.split(/[\\/]/).pop() ?? "signature.png",
+  };
+}
+
+export async function uploadProfileSignature(
+  file: {
+    buffer: Buffer;
+    originalName: string;
+    mimeType: string;
+    size: number;
+  },
+  kind: ProfileSignatureKind = "intern",
+): Promise<Profile> {
+  await ensureSchema();
+  if (!validateLogoSize(file.size)) {
+    throw new Error("Signature trop volumineuse ou vide");
+  }
+  if (!isAllowedLogo(file.originalName, file.mimeType)) {
+    throw new Error(
+      "Format de signature non autorisé (PNG ou JPEG uniquement)",
+    );
+  }
+  let profile = await getProfile();
+  if (!profile) {
+    profile = await saveProfile({});
+  }
+  const previous = profileSignaturePath(profile, kind);
+  const { relativePath } = saveFile(
+    file.buffer,
+    "signatures",
+    file.originalName,
+  );
+  try {
+    const values =
+      kind === "supervisor"
+        ? { supervisorSignatureImage: relativePath, updatedAt: new Date() }
+        : { signatureImage: relativePath, updatedAt: new Date() };
+    const rows = await getDb()
+      .update(profiles)
+      .set(values)
+      .where(eq(profiles.id, profile.id))
+      .returning();
+    const updated = requireRow(
+      rows[0],
+      "Profil introuvable après la mise à jour de la signature",
+    );
+    if (previous) deleteFile(previous);
+    return updated;
+  } catch (error) {
+    deleteFile(relativePath);
+    throw error;
+  }
+}
+
+export async function deleteProfileSignature(
+  kind: ProfileSignatureKind = "intern",
+): Promise<Profile | null> {
+  await ensureSchema();
+  const profile = await getProfile();
+  if (!profile) return null;
+  const previous = profileSignaturePath(profile, kind);
+  const values =
+    kind === "supervisor"
+      ? { supervisorSignatureImage: null, updatedAt: new Date() }
+      : { signatureImage: null, updatedAt: new Date() };
+  const rows = await getDb()
+    .update(profiles)
+    .set(values)
+    .where(eq(profiles.id, profile.id))
+    .returning();
+  if (previous) deleteFile(previous);
+  return rows[0] ?? null;
+}
+
+/* ------------------------------- Projets -------------------------------- */
+
+function normalizeProjectName(name: string): string {
+  return name.trim().toLocaleLowerCase("fr-FR");
+}
+
+async function projectNameExists(
+  name: string,
+  excludeId?: string,
+): Promise<boolean> {
+  const existing = await getDb()
+    .select({ id: projects.id, name: projects.name })
+    .from(projects);
+  const target = normalizeProjectName(name);
+  return existing.some(
+    (item) =>
+      item.id !== excludeId && normalizeProjectName(item.name) === target,
+  );
+}
+
+export async function getProjects(): Promise<Project[]> {
+  await ensureSchema();
+  return getDb()
+    .select()
+    .from(projects)
+    .orderBy(asc(projects.archived), asc(projects.name));
+}
+
+export async function getProject(id: string): Promise<Project | null> {
+  await ensureSchema();
+  const rows = await getDb()
+    .select()
+    .from(projects)
+    .where(eq(projects.id, id))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function createProject(
+  data: ProjectCreateInput,
+): Promise<Project> {
+  await ensureSchema();
+  if (await projectNameExists(data.name)) {
+    throw new Error("Un projet porte déjà ce nom");
+  }
+  const rows = await getDb()
+    .insert(projects)
+    .values({
+      id: randomUUID(),
+      name: data.name,
+      code: data.code ?? null,
+      description: data.description ?? null,
+      color: data.color,
+      archived: data.archived,
+    })
+    .returning();
+  return requireRow(rows[0], "Échec de la création du projet");
+}
+
+export async function updateProject(
+  id: string,
+  data: ProjectUpdateInput,
+): Promise<Project | null> {
+  await ensureSchema();
+  const existing = await getProject(id);
+  if (!existing) return null;
+  if (data.name !== undefined && (await projectNameExists(data.name, id))) {
+    throw new Error("Un projet porte déjà ce nom");
+  }
+  const values: Partial<typeof projects.$inferInsert> = {};
+  if (data.name !== undefined) values.name = data.name;
+  if (data.code !== undefined) values.code = data.code;
+  if (data.description !== undefined) values.description = data.description;
+  if (data.color !== undefined) values.color = data.color;
+  if (data.archived !== undefined) values.archived = data.archived;
+  if (Object.keys(values).length === 0) return existing;
+  const rows = await getDb()
+    .update(projects)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(projects.id, id))
+    .returning();
+  return rows[0] ?? null;
+}
+
+export async function deleteProject(id: string): Promise<boolean> {
+  await ensureSchema();
+  const rows = await getDb()
+    .delete(projects)
+    .where(eq(projects.id, id))
+    .returning({ id: projects.id });
+  return rows.length > 0;
+}
+
 /* ------------------------------- Modèles ------------------------------- */
 
 export async function getReportTemplates(): Promise<ReportTemplateRow[]> {
@@ -310,6 +546,7 @@ export async function getReports(filters?: {
   from?: string;
   to?: string;
   status?: string;
+  projectId?: string;
   q?: string;
 }): Promise<Report[]> {
   await ensureSchema();
@@ -319,6 +556,9 @@ export async function getReports(filters?: {
   if (filters?.from) conditions.push(gte(reports.reportDate, filters.from));
   if (filters?.to) conditions.push(lte(reports.reportDate, filters.to));
   if (filters?.status) conditions.push(eq(reports.status, filters.status));
+  if (filters?.projectId) {
+    conditions.push(eq(reports.projectId, filters.projectId));
+  }
   const term = filters?.q?.trim();
   if (term) {
     const pattern = `%${term}%`;
@@ -338,7 +578,7 @@ export async function getReports(filters?: {
     .select()
     .from(reports)
     .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(desc(reports.reportDate));
+    .orderBy(desc(reports.reportDate), desc(reports.createdAt));
 
   return query;
 }
@@ -356,13 +596,21 @@ export async function getReport(id: string): Promise<Report | null> {
 
 export async function getReportByDate(
   reportDate: string,
+  projectId?: string | null,
 ): Promise<Report | null> {
   await ensureSchema();
   const db = getDb();
   const rows = await db
     .select()
     .from(reports)
-    .where(eq(reports.reportDate, reportDate))
+    .where(
+      and(
+        eq(reports.reportDate, reportDate),
+        projectId
+          ? eq(reports.projectId, projectId)
+          : isNull(reports.projectId),
+      ),
+    )
     .orderBy(desc(reports.updatedAt))
     .limit(1);
   return rows[0] ?? null;
@@ -384,12 +632,17 @@ export async function searchAttachmentReportIds(
 
 export async function createReport(data: ReportCreateInput): Promise<Report> {
   await ensureSchema();
+  if (data.projectId) {
+    const project = await getProject(data.projectId);
+    if (!project) throw new Error("Projet introuvable");
+  }
   const db = getDb();
   const rows = await db
     .insert(reports)
     .values({
       id: randomUUID(),
       reportDate: data.reportDate,
+      projectId: data.projectId ?? null,
       startTime: data.startTime ?? null,
       endTime: data.endTime ?? null,
       keyUpdate: data.keyUpdate ?? null,
@@ -402,6 +655,15 @@ export async function createReport(data: ReportCreateInput): Promise<Report> {
       needsHelp: data.needsHelp,
       helpDetails: data.helpDetails ?? null,
       comments: data.comments ?? null,
+      customFields: data.customFields ?? {},
+      includeSignature: data.includeSignature ?? false,
+      signerName: data.signerName ?? null,
+      signerRole: data.signerRole ?? null,
+      signatureDate: data.signatureDate ?? null,
+      includeSupervisorSignature: data.includeSupervisorSignature ?? false,
+      supervisorSignerName: data.supervisorSignerName ?? null,
+      supervisorSignerRole: data.supervisorSignerRole ?? null,
+      supervisorSignatureDate: data.supervisorSignatureDate ?? null,
       status: data.status,
     })
     .returning();
@@ -413,9 +675,14 @@ export async function updateReport(
   data: ReportUpdateInput,
 ): Promise<Report | null> {
   await ensureSchema();
+  if (data.projectId) {
+    const project = await getProject(data.projectId);
+    if (!project) throw new Error("Projet introuvable");
+  }
   const db = getDb();
   const values: Partial<typeof reports.$inferInsert> = {};
   if (data.reportDate !== undefined) values.reportDate = data.reportDate;
+  if (data.projectId !== undefined) values.projectId = data.projectId;
   if (data.startTime !== undefined) values.startTime = data.startTime;
   if (data.endTime !== undefined) values.endTime = data.endTime;
   if (data.keyUpdate !== undefined) values.keyUpdate = data.keyUpdate;
@@ -428,6 +695,27 @@ export async function updateReport(
   if (data.needsHelp !== undefined) values.needsHelp = data.needsHelp;
   if (data.helpDetails !== undefined) values.helpDetails = data.helpDetails;
   if (data.comments !== undefined) values.comments = data.comments;
+  if (data.customFields !== undefined) values.customFields = data.customFields;
+  if (data.includeSignature !== undefined) {
+    values.includeSignature = data.includeSignature;
+  }
+  if (data.signerName !== undefined) values.signerName = data.signerName;
+  if (data.signerRole !== undefined) values.signerRole = data.signerRole;
+  if (data.signatureDate !== undefined) {
+    values.signatureDate = data.signatureDate;
+  }
+  if (data.includeSupervisorSignature !== undefined) {
+    values.includeSupervisorSignature = data.includeSupervisorSignature;
+  }
+  if (data.supervisorSignerName !== undefined) {
+    values.supervisorSignerName = data.supervisorSignerName;
+  }
+  if (data.supervisorSignerRole !== undefined) {
+    values.supervisorSignerRole = data.supervisorSignerRole;
+  }
+  if (data.supervisorSignatureDate !== undefined) {
+    values.supervisorSignatureDate = data.supervisorSignatureDate;
+  }
   if (data.status !== undefined) values.status = data.status;
 
   if (Object.keys(values).length === 0) return getReport(id);
@@ -822,6 +1110,8 @@ export async function deleteStageDay(dayDate: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/* ------------------------------ Sauvegardes ----------------------------- */
+
 export async function getTimesheet(month: string): Promise<Timesheet> {
   await ensureSchema();
   const { first, last } = monthBounds(month);
@@ -921,12 +1211,19 @@ export async function generateDailyPdfBuffer(reportId: string) {
   const report = await getReport(reportId);
   if (!report) return null;
 
-  const profile = await getProfile();
-  const files = await getAttachments(reportId);
+  const [profile, files, project] = await Promise.all([
+    getProfile(),
+    getAttachments(reportId),
+    report.projectId ? getProject(report.projectId) : Promise.resolve(null),
+  ]);
 
   return {
     report,
-    buffer: await generateDailyPdf(report, profile, files),
+    project,
+    buffer: await generateDailyPdf(report, profile, files, {
+      project,
+      config: resolveReportConfig(profile?.reportConfig),
+    }),
   };
 }
 
@@ -947,6 +1244,7 @@ export async function createBackup() {
   const profile = await getProfile();
   const dailyReports = await getReports();
   const templates = await getReportTemplates();
+  const projectList = await getProjects();
   const documents = await getStageDocuments();
   const milestones = await getStageMilestones();
   const days = await getStageDays();
@@ -970,13 +1268,25 @@ export async function createBackup() {
 
   return {
     application: "rapMake",
-    formatVersion: 3,
+    formatVersion: 5,
     exportedAt: new Date().toISOString(),
     profile,
     logos: {
       company: backupLogo(profile?.companyLogo),
       school: backupLogo(profile?.schoolLogo),
     },
+    signature: backupLogo(profile?.signatureImage),
+    supervisorSignature: backupLogo(profile?.supervisorSignatureImage),
+    projects: projectList.map((project) => ({
+      id: project.id,
+      name: project.name,
+      code: project.code,
+      description: project.description,
+      color: project.color,
+      archived: project.archived,
+      createdAt: project.createdAt,
+      updatedAt: project.updatedAt,
+    })),
     reports: reportsWithFiles,
     templates,
     stageDocuments: documents.map((document) => {
@@ -1036,15 +1346,48 @@ export async function restoreBackup(payload: BackupRestorePayload) {
   const db = getDb();
   const now = new Date();
 
+  const projectRows: (typeof projects.$inferInsert)[] = [];
+  const projectIds = new Set<string>();
+  for (const project of payload.projects) {
+    const projectId = project.id ?? randomUUID();
+    if (projectIds.has(projectId)) {
+      throw new Error(
+        "La sauvegarde contient plusieurs projets avec le même identifiant",
+      );
+    }
+    projectIds.add(projectId);
+    const createdAt = backupDate(project.createdAt, now);
+    projectRows.push({
+      id: projectId,
+      name: project.name,
+      code: project.code ?? null,
+      description: project.description ?? null,
+      color: project.color,
+      archived: project.archived,
+      createdAt,
+      updatedAt: backupDate(project.updatedAt, createdAt),
+    });
+  }
+
   const reportRows: (typeof reports.$inferInsert)[] = [];
   const prepared: { reportId: string; files: PreparedAttachment[] }[] = [];
 
   for (const report of payload.reports) {
     const reportId = report.id ?? randomUUID();
+    let projectId: string | null = null;
+    if (report.projectId) {
+      if (!projectIds.has(report.projectId)) {
+        throw new Error(
+          "Un rapport référence un projet introuvable dans la sauvegarde",
+        );
+      }
+      projectId = report.projectId;
+    }
     const createdAt = backupDate(report.createdAt, now);
     reportRows.push({
       id: reportId,
       reportDate: report.reportDate,
+      projectId,
       startTime: report.startTime ?? null,
       endTime: report.endTime ?? null,
       keyUpdate: report.keyUpdate ?? null,
@@ -1057,6 +1400,15 @@ export async function restoreBackup(payload: BackupRestorePayload) {
       needsHelp: report.needsHelp,
       helpDetails: report.helpDetails ?? null,
       comments: report.comments ?? null,
+      customFields: report.customFields ?? {},
+      includeSignature: report.includeSignature ?? false,
+      signerName: report.signerName ?? null,
+      signerRole: report.signerRole ?? null,
+      signatureDate: report.signatureDate ?? null,
+      includeSupervisorSignature: report.includeSupervisorSignature ?? false,
+      supervisorSignerName: report.supervisorSignerName ?? null,
+      supervisorSignerRole: report.supervisorSignerRole ?? null,
+      supervisorSignatureDate: report.supervisorSignatureDate ?? null,
       status: report.status,
       createdAt,
       updatedAt: backupDate(report.updatedAt, createdAt),
@@ -1087,11 +1439,12 @@ export async function restoreBackup(payload: BackupRestorePayload) {
     prepared.push({ reportId, files });
   }
 
-  if (
-    new Set(reportRows.map((row) => row.reportDate)).size !== reportRows.length
-  ) {
+  const reportKeys = new Set(
+    reportRows.map((row) => `${row.reportDate}::${row.projectId ?? ""}`),
+  );
+  if (reportKeys.size !== reportRows.length) {
     throw new Error(
-      "La sauvegarde contient plusieurs rapports pour la même date",
+      "La sauvegarde contient plusieurs rapports pour la même date et le même projet",
     );
   }
 
@@ -1110,6 +1463,40 @@ export async function restoreBackup(payload: BackupRestorePayload) {
     }
     preparedLogos.push({ kind, fileName: logo.fileName, buffer });
   }
+
+  // Signatures électroniques (stagiaire et maître de stage, PNG ou JPEG).
+  const prepareSignature = (
+    file:
+      | {
+          fileName?: string | undefined;
+          fileType?: string | undefined;
+          contentBase64?: string | null | undefined;
+        }
+      | null
+      | undefined,
+    fallbackName: string,
+  ): { fileName: string; buffer: Buffer } | null => {
+    if (!file?.contentBase64) return null;
+    const buffer = Buffer.from(file.contentBase64, "base64");
+    if (buffer.length === 0) return null;
+    const fileName = file.fileName || fallbackName;
+    const fileType = file.fileType || "image/png";
+    if (!validateLogoSize(buffer.length)) {
+      throw new Error(`Signature trop volumineuse : ${fileName}`);
+    }
+    if (!isAllowedLogo(fileName, fileType)) {
+      throw new Error(`Format de signature non autorisé : ${fileName}`);
+    }
+    return { fileName, buffer };
+  };
+  const preparedSignature = prepareSignature(
+    payload.signature,
+    "signature.png",
+  );
+  const preparedSupervisorSignature = prepareSignature(
+    payload.supervisorSignature,
+    "signature-maitre-de-stage.png",
+  );
 
   // Documents de stage (métadonnées + fichier éventuel).
   const stageDocumentRows: (typeof stageDocuments.$inferInsert)[] = [];
@@ -1205,6 +1592,8 @@ export async function restoreBackup(payload: BackupRestorePayload) {
   const savedStageFiles: { relativePath: string; file: PreparedStageFile }[] =
     [];
   const savedLogos: { relativePath: string; kind: LogoKind }[] = [];
+  let savedSignaturePath: string | null = null;
+  let savedSupervisorSignaturePath: string | null = null;
 
   try {
     for (const group of prepared) {
@@ -1228,6 +1617,24 @@ export async function restoreBackup(payload: BackupRestorePayload) {
       writtenPaths.push(relativePath);
       savedLogos.push({ relativePath, kind: logo.kind });
     }
+    if (preparedSignature) {
+      const { relativePath } = saveFile(
+        preparedSignature.buffer,
+        "signatures",
+        preparedSignature.fileName,
+      );
+      writtenPaths.push(relativePath);
+      savedSignaturePath = relativePath;
+    }
+    if (preparedSupervisorSignature) {
+      const { relativePath } = saveFile(
+        preparedSupervisorSignature.buffer,
+        "signatures",
+        preparedSupervisorSignature.fileName,
+      );
+      writtenPaths.push(relativePath);
+      savedSupervisorSignaturePath = relativePath;
+    }
   } catch (error) {
     for (const relativePath of writtenPaths) deleteFile(relativePath);
     throw error;
@@ -1246,16 +1653,24 @@ export async function restoreBackup(payload: BackupRestorePayload) {
         .select({
           companyLogo: profiles.companyLogo,
           schoolLogo: profiles.schoolLogo,
+          signatureImage: profiles.signatureImage,
+          supervisorSignatureImage: profiles.supervisorSignatureImage,
         })
         .from(profiles);
       previousFiles = [
         ...existingAttachments.map((row) => row.filePath),
         ...existingDocuments.map((row) => row.filePath),
-        ...existingProfiles.flatMap((row) => [row.companyLogo, row.schoolLogo]),
+        ...existingProfiles.flatMap((row) => [
+          row.companyLogo,
+          row.schoolLogo,
+          row.signatureImage,
+          row.supervisorSignatureImage,
+        ]),
       ].filter((path): path is string => Boolean(path));
 
       await tx.delete(attachments);
       await tx.delete(reports);
+      await tx.delete(projects);
       await tx.delete(stageDocuments);
       await tx.delete(stageMilestones);
       await tx.delete(stageDays);
@@ -1272,7 +1687,12 @@ export async function restoreBackup(payload: BackupRestorePayload) {
         else logoPaths.schoolLogo = saved.relativePath;
       }
 
-      if (payload.profile || savedLogos.length > 0) {
+      if (
+        payload.profile ||
+        savedLogos.length > 0 ||
+        savedSignaturePath !== null ||
+        savedSupervisorSignaturePath !== null
+      ) {
         const values = payload.profile
           ? (pick(
               payload.profile as unknown as Record<string, unknown>,
@@ -1285,6 +1705,8 @@ export async function restoreBackup(payload: BackupRestorePayload) {
           lastName: "",
           ...values,
           ...logoPaths,
+          signatureImage: savedSignaturePath,
+          supervisorSignatureImage: savedSupervisorSignaturePath,
           createdAt: payload.profile
             ? backupDate(payload.profile.createdAt, now)
             : now,
@@ -1292,6 +1714,10 @@ export async function restoreBackup(payload: BackupRestorePayload) {
             ? backupDate(payload.profile.updatedAt, now)
             : now,
         });
+      }
+
+      if (projectRows.length) {
+        await tx.insert(projects).values(projectRows);
       }
 
       if (reportRows.length) {
@@ -1356,11 +1782,20 @@ export async function restoreBackup(payload: BackupRestorePayload) {
   for (const relativePath of previousFiles) deleteFile(relativePath);
 
   return {
-    profileRestored: payload.profile || savedLogos.length > 0 ? 1 : 0,
+    profileRestored:
+      payload.profile ||
+      savedLogos.length > 0 ||
+      savedSignaturePath ||
+      savedSupervisorSignaturePath
+        ? 1
+        : 0,
+    projectsRestored: projectRows.length,
     reportsRestored: reportRows.length,
     attachmentsRestored: savedAttachments.length,
     templatesRestored: payload.templates.length,
     logosRestored: savedLogos.length,
+    signatureRestored: savedSignaturePath ? 1 : 0,
+    supervisorSignatureRestored: savedSupervisorSignaturePath ? 1 : 0,
     stageDocumentsRestored: stageDocumentRows.length,
     stageMilestonesRestored: stageMilestoneRows.length,
     stageDaysRestored: stageDayRows.length,
@@ -1395,10 +1830,14 @@ export async function generateWeeklyPdfBuffer(
   from: string,
   to: string,
   weekNo?: number,
+  projectId?: string,
 ) {
   await ensureSchema();
-  const reportList = await getReports({ from, to });
-  const profile = await getProfile();
+  const [reportList, profile, projectList] = await Promise.all([
+    getReports({ from, to, ...(projectId ? { projectId } : {}) }),
+    getProfile(),
+    getProjects(),
+  ]);
   const attachmentLists = await Promise.all(
     reportList.map((report) => getAttachments(report.id)),
   );
@@ -1410,6 +1849,7 @@ export async function generateWeeklyPdfBuffer(
     to,
     weekNo,
     attachmentLists.flat(),
+    projectList,
   );
 }
 
@@ -1433,22 +1873,35 @@ type ExportFilters = {
   from?: string;
   to?: string;
   status?: string;
+  projectId?: string;
   q?: string;
 };
 
 export async function exportReportsMarkdown(
   filters?: ExportFilters,
 ): Promise<string> {
-  const reportList = await getReports(filters);
-  const profile = await getProfile();
-  return buildReportsMarkdown(reportList, profile);
+  const [reportList, profile, projectList] = await Promise.all([
+    getReports(filters),
+    getProfile(),
+    getProjects(),
+  ]);
+  return buildReportsMarkdown(reportList, profile, projectList);
 }
 
 export async function exportReportsCsv(
   filters?: ExportFilters,
 ): Promise<string> {
-  const reportList = await getReports(filters);
-  return buildReportsCsv(reportList);
+  const [reportList, projectList, profile] = await Promise.all([
+    getReports(filters),
+    getProjects(),
+    getProfile(),
+  ]);
+  return buildReportsCsv(
+    reportList,
+    projectList,
+    profile?.reportConfig,
+    profile,
+  );
 }
 
 function safeZipName(name: string): string {
@@ -1474,6 +1927,10 @@ export async function generateZipExport(
 ): Promise<Buffer> {
   await ensureSchema();
   const profile = await getProfile();
+  const projectList = await getProjects();
+  const projectById = new Map(
+    projectList.map((project) => [project.id, project]),
+  );
   const reportList = await getReports(filters);
   const sorted = [...reportList].sort((a, b) =>
     a.reportDate.localeCompare(b.reportDate),
@@ -1495,11 +1952,11 @@ export async function generateZipExport(
   });
   entries.push({
     path: "journal-de-stage.md",
-    data: buildReportsMarkdown(sorted, profile),
+    data: buildReportsMarkdown(sorted, profile, projectList),
   });
   entries.push({
     path: "rapports.csv",
-    data: buildReportsCsv(sorted),
+    data: buildReportsCsv(sorted, projectList, profile?.reportConfig, profile),
   });
   entries.push({
     path: "dossier-de-stage.json",
@@ -1507,6 +1964,7 @@ export async function generateZipExport(
       {
         generatedAt: new Date().toISOString(),
         profile,
+        projects: projectList,
         documents: documents.map(({ filePath, ...document }) => ({
           ...document,
           hasFile: Boolean(filePath),
@@ -1519,6 +1977,7 @@ export async function generateZipExport(
     ),
   });
 
+  const config = resolveReportConfig(profile?.reportConfig);
   for (const report of sorted) {
     const attachments = await getAttachments(report.id);
     const files = attachments
@@ -1530,14 +1989,23 @@ export async function generateZipExport(
         (item): item is { file: Attachment; buffer: Buffer } =>
           item.buffer !== null,
       );
-    const dailyPdf = await generateDailyPdf(report, profile, attachments);
+    const project = report.projectId
+      ? (projectById.get(report.projectId) ?? null)
+      : null;
+    const dailyPdf = await generateDailyPdf(report, profile, attachments, {
+      project,
+      config,
+    });
+    const folder = project
+      ? `rapports/${report.reportDate}/${safeZipName(project.name)}`
+      : `rapports/${report.reportDate}`;
     entries.push({
-      path: `rapports/${report.reportDate}/rapport-journalier.pdf`,
+      path: `${folder}/rapport-journalier.pdf`,
       data: dailyPdf,
     });
     files.forEach(({ file, buffer }, index) => {
       entries.push({
-        path: `rapports/${report.reportDate}/pieces-jointes/${String(index + 1).padStart(2, "0")}-${safeZipName(file.fileName)}`,
+        path: `${folder}/pieces-jointes/${String(index + 1).padStart(2, "0")}-${safeZipName(file.fileName)}`,
         data: buffer,
       });
     });

@@ -30,6 +30,7 @@ export const DEFAULT_TECHS = [
 export function emptyReport(date: string): ReportInput {
   return {
     reportDate: date,
+    projectId: null,
     startTime: "08:00",
     endTime: "17:00",
     keyUpdate: "",
@@ -42,6 +43,15 @@ export function emptyReport(date: string): ReportInput {
     needsHelp: false,
     helpDetails: "",
     comments: "",
+    customFields: {},
+    includeSignature: false,
+    signerName: null,
+    signerRole: null,
+    signatureDate: null,
+    includeSupervisorSignature: false,
+    supervisorSignerName: null,
+    supervisorSignerRole: null,
+    supervisorSignatureDate: null,
     status: "brouillon",
   };
 }

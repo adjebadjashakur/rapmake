@@ -6,6 +6,7 @@ import type {
   Attachment,
   StageDocument,
   StageMilestone,
+  Project,
 } from "../db/schema";
 import { formatHours, totalHoursFromReports, type Timesheet } from "./stage";
 import {
@@ -17,6 +18,11 @@ import {
   type PdfStyle,
   type Rgb,
 } from "./pdfTheme";
+import {
+  resolveReportConfig,
+  type ReportChapter,
+  type ReportConfig,
+} from "./reportConfig";
 
 // Style courant du rendu. Les rendus PDF sont synchrones : ces variables sont
 // réinitialisées au début de chaque document par `applyRenderSettings`.
@@ -537,6 +543,7 @@ type PdfContext = {
   profile: Profile | null;
   author: string;
   logos: { company: LogoBuffer | null; school: LogoBuffer | null };
+  signatures: { intern: LogoBuffer | null; supervisor: LogoBuffer | null };
 };
 
 function makeContext(profile?: Profile | null): PdfContext {
@@ -555,6 +562,10 @@ function makeContext(profile?: Profile | null): PdfContext {
     logos: {
       company: SETTINGS.showLogos ? load(profile?.companyLogo) : null,
       school: SETTINGS.showLogos ? load(profile?.schoolLogo) : null,
+    },
+    signatures: {
+      intern: load(profile?.signatureImage),
+      supervisor: load(profile?.supervisorSignatureImage),
     },
   };
 }
@@ -808,10 +819,6 @@ function drawCoverDetails(doc: jsPDF, ctx: PdfContext, options: CoverOptions) {
         {
           text: `Ce document contient des informations relatives au stage de ${fullName(ctx.profile) || "l'utilisateur"}. Il est destiné exclusivement à l'établissement de formation et à l'entreprise d'accueil.`,
         },
-        {
-          text: " .",
-          grey: true,
-        },
       ],
       noteBox,
     );
@@ -887,7 +894,9 @@ function drawCover(doc: jsPDF, ctx: PdfContext, options: CoverOptions) {
   doc.setFont(FONT, "bold");
   doc.setFontSize(options.title.length > 24 ? 24 : 30);
   doc.setTextColor(...(onDark ? ([255, 255, 255] as Rgb) : NAVY));
-  doc.text(options.title, PW / 2, titleY, { align: "center" });
+  doc.text(fitText(doc, options.title, IW - 18), PW / 2, titleY, {
+    align: "center",
+  });
   doc.setFont(FONT, "normal");
   doc.setFontSize(12);
   doc.setTextColor(...(onDark ? HEADER_SUB : GREY));
@@ -1084,8 +1093,8 @@ function stampFooters(doc: jsPDF, ctx: PdfContext) {
 
   const showFooter = SETTINGS.showFooter;
   const showPageNumbers = SETTINGS.showPageNumbers;
-  if (!showFooter && !showPageNumbers) return;
   const customFooter = clean(SETTINGS.footerText);
+  const mention = "Document généré avec rapMake.";
 
   for (let page = 1; page <= total; page++) {
     doc.setPage(page);
@@ -1099,37 +1108,57 @@ function stampFooters(doc: jsPDF, ctx: PdfContext) {
       doc.line(M, PH - 9, PW - M, PH - 9);
       const leftText =
         customFooter ||
-        (page === 1
-          ? "rapMake — Journal de stage"
-          : SETTINGS.showConfidentiality
-            ? "Document confidentiel — rapMake"
-            : "rapMake — Journal de stage");
-      doc.text(fitText(doc, leftText, customFooter ? 120 : 82), M, PH - 5);
-      if (page > 1 && !customFooter) {
-        doc.text(fitText(doc, ctx.author, 55), PW / 2, PH - 5, {
-          align: "center",
-        });
-      }
+        (SETTINGS.showConfidentiality
+          ? "Document confidentiel — rapMake"
+          : "rapMake — Journal de stage");
+      doc.text(fitText(doc, leftText, 68), M, PH - 5);
     }
 
+    // Mention obligatoire, sans date de génération, présente sur chaque page.
+    doc.setFont(FONT, "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...GREY);
+    doc.text(mention, PW / 2, PH - 5, { align: "center" });
+
     if (showPageNumbers) {
+      doc.setFont(FONT, "normal");
+      doc.setFontSize(7.5);
       doc.text(`Page ${page} / ${total}`, PW - M, PH - 5, { align: "right" });
     }
   }
 }
 
-type VisaBox = { label: string; name?: string };
+type VisaBox = {
+  label: string;
+  name?: string;
+  kind?: SignatureKind;
+};
+
+type VisaRenderBox = {
+  label: string;
+  name?: string | undefined;
+  role?: string | undefined;
+  date?: string | undefined;
+  signature?: LogoBuffer | null | undefined;
+};
+
+const VISA_BOX_HEIGHT = 48;
+
+type VisaOptions = {
+  boxes?: VisaBox[];
+  signatures?: Partial<Record<SignatureKind, Report | null>>;
+};
 
 function drawVisaBlock(
   doc: jsPDF,
   x: number,
   y: number,
   w: number,
-  boxes: VisaBox[],
+  boxes: VisaRenderBox[],
 ) {
   const gap = 3;
   const boxW = (w - gap * (boxes.length - 1)) / boxes.length;
-  const h = 40;
+  const h = VISA_BOX_HEIGHT;
   boxes.forEach((box, index) => {
     const bx = x + index * (boxW + gap);
     doc.setFillColor(255, 255, 255);
@@ -1147,15 +1176,189 @@ function drawVisaBlock(
     doc.setTextColor(...NAVY);
     doc.text(fitText(doc, box.name || "—", boxW - 8), bx + 4, y + 13.5);
 
+    if (box.role) {
+      doc.setFont(FONT, "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...GREY);
+      doc.text(fitText(doc, box.role, boxW - 8), bx + 4, y + 18.8);
+    }
+
     doc.setFont(FONT, "normal");
     doc.setFontSize(7);
     doc.setTextColor(...GREY);
-    doc.text("Date", bx + 4, y + 24.5);
+    doc.text("Date", bx + 4, y + 26.5);
     doc.setDrawColor(...LINE);
-    doc.line(bx + 15, y + 25, bx + boxW - 4, y + 25);
-    doc.text("Signature", bx + 4, y + 35.5);
-    doc.line(bx + 23, y + 36, bx + boxW - 4, y + 36);
+    doc.setLineWidth(0.2);
+    doc.line(bx + 15, y + 27.2, bx + boxW - 4, y + 27.2);
+    if (box.date) {
+      doc.setFontSize(7.5);
+      doc.setTextColor(...NAVY);
+      doc.text(fitText(doc, box.date, boxW - 25), bx + 17, y + 26.5);
+    }
+
+    doc.setFont(FONT, "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...GREY);
+    doc.text("Signature", bx + 4, y + 43.5);
+    if (box.signature) {
+      drawImageFit(doc, box.signature.buffer, {
+        x: bx + 23,
+        y: y + 30.5,
+        w: boxW - 27,
+        h: 12,
+      });
+    }
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.2);
+    doc.line(bx + 23, y + 44, bx + boxW - 4, y + 44);
   });
+}
+
+type ImageFit = { x: number; y: number; w: number; h: number };
+
+/** Dessine une image centrée dans un cadre en conservant son ratio. */
+function drawImageFit(
+  doc: jsPDF,
+  buffer: Buffer,
+  frame: { x: number; y: number; w: number; h: number },
+  padding = 0,
+): ImageFit | null {
+  try {
+    const props = doc.getImageProperties(buffer);
+    if (!props.width || !props.height) return null;
+    const maxW = Math.max(1, frame.w - padding * 2);
+    const maxH = Math.max(1, frame.h - padding * 2);
+    const scale = Math.min(maxW / props.width, maxH / props.height);
+    const w = props.width * scale;
+    const h = props.height * scale;
+    const x = frame.x + (frame.w - w) / 2;
+    const y = frame.y + (frame.h - h) / 2;
+    doc.addImage(buffer, props.fileType, x, y, w, h);
+    return { x, y, w, h };
+  } catch (error) {
+    console.warn("Failed to add image to PDF:", error);
+    return null;
+  }
+}
+
+function projectPairs(project?: Project | null): [string, string][] {
+  if (!project) return [];
+  const pairs: [string, string][] = [
+    ["Projet", project.name],
+    ["Code projet", project.code ?? ""],
+  ];
+  return pairs.filter(([, value]) => clean(value));
+}
+
+function chapterCustomValue(
+  report: Report,
+  id: string,
+): string | string[] | null | undefined {
+  const fields = report.customFields;
+  if (!fields || typeof fields !== "object") return undefined;
+  return fields[id];
+}
+
+function customChapterItems(
+  value: string | string[] | null | undefined,
+  type: ReportChapter["type"],
+): Item[] {
+  if (Array.isArray(value)) {
+    if (type === "list") return bulletItems(value);
+    const text = value
+      .map((entry) => clean(entry))
+      .filter(Boolean)
+      .join(", ");
+    return text ? [{ text }] : [];
+  }
+  const text = clean(value);
+  if (!text) return [];
+  if (type === "list") {
+    return text
+      .split(/\r?\n/)
+      .map((line) => clean(line))
+      .filter(Boolean)
+      .map((line) => ({ text: line, bullet: true }));
+  }
+  return [{ text }];
+}
+
+function chapterItems(report: Report, chapter: ReportChapter): Item[] {
+  switch (chapter.id) {
+    case "keyUpdate":
+      return paraItems(report.keyUpdate);
+    case "summary":
+      return paraItems(report.summary);
+    case "tasks":
+      return bulletItems(report.tasks);
+    case "technologies": {
+      const techs = (
+        Array.isArray(report.technologies) ? report.technologies : []
+      )
+        .map((entry) =>
+          clean(typeof entry === "string" ? entry : String(entry ?? "")),
+        )
+        .filter(Boolean);
+      return techs.length ? [{ text: techs.join("  •  ") }] : [];
+    }
+    case "difficulties":
+      return paraItems(report.difficulties);
+    case "solutions":
+      return paraItems(report.solutions);
+    case "tomorrowPlan":
+      return paraItems(report.tomorrowPlan);
+    case "needsHelp":
+      return [{ text: report.needsHelp ? "Oui" : "Non" }];
+    case "helpDetails":
+      return paraItems(report.helpDetails);
+    case "comments":
+      return paraItems(report.comments);
+    default:
+      if (chapter.id.startsWith("custom_")) {
+        return customChapterItems(
+          chapterCustomValue(report, chapter.id),
+          chapter.type,
+        );
+      }
+      return [];
+  }
+}
+
+type SignatureKind = "intern" | "supervisor";
+
+function signatureDetails(
+  report: Report,
+  profile: Profile | null,
+  kind: SignatureKind = "intern",
+): { name: string; role: string; date: string } {
+  if (kind === "supervisor") {
+    const name =
+      clean(report.supervisorSignerName) ||
+      clean(profile?.supervisorSignatureName) ||
+      clean(profile?.supervisor) ||
+      "Maître de stage";
+    const role =
+      clean(report.supervisorSignerRole) ||
+      clean(profile?.supervisorSignatureRole) ||
+      "Maître de stage";
+    const rawDate = clean(report.supervisorSignatureDate) || report.reportDate;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? fmtLong(rawDate)
+      : rawDate;
+    return { name, role, date };
+  }
+  const name =
+    clean(report.signerName) ||
+    clean(profile?.signatureName) ||
+    fullName(profile) ||
+    "Stagiaire";
+  const role =
+    clean(report.signerRole) ||
+    clean(profile?.signatureRole) ||
+    clean(profile?.position);
+  const rawDate = clean(report.signatureDate) || report.reportDate;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? fmtLong(rawDate) : rawDate;
+  return { name, role, date };
 }
 
 /* -------------------------------- Flow ---------------------------------- */
@@ -1194,6 +1397,16 @@ class Flow {
 
   noteSection(label: string) {
     this.markSection(label);
+  }
+
+  noteSectionAt(label: string, page: number) {
+    if (!this.onSection || this.seenSections.has(label)) return;
+    this.seenSections.add(label);
+    this.onSection(label, page);
+  }
+
+  get currentPage(): number {
+    return this.doc.getNumberOfPages();
   }
 
   card(label: string, items: Item[]) {
@@ -1283,14 +1496,31 @@ class Flow {
     this.y += h + G;
   }
 
-  visa(profile: Profile | null, boxes?: VisaBox[]) {
+  visa(profile: Profile | null, options: VisaOptions = {}) {
     if (!SETTINGS.showVisa) return;
-    const list: VisaBox[] = boxes ?? [
-      { label: "Le stagiaire", name: fullName(profile) },
-      { label: "Le maître de stage", name: profile?.supervisor ?? "" },
+    const list: VisaBox[] = options.boxes ?? [
+      { label: "Le stagiaire", name: fullName(profile), kind: "intern" },
+      {
+        label: "Le maître de stage",
+        name: profile?.supervisor ?? "",
+        kind: "supervisor",
+      },
     ];
+    const boxes: VisaRenderBox[] = list.map((box) => {
+      const kind = box.kind;
+      const report = kind ? options.signatures?.[kind] : null;
+      if (!kind || !report) return box;
+      const details = signatureDetails(report, profile, kind);
+      return {
+        label: box.label,
+        name: details.name || box.name,
+        role: details.role,
+        date: details.date,
+        signature: this.setup.ctx.signatures[kind],
+      };
+    });
     const titleH = 8;
-    const totalH = titleH + 40;
+    const totalH = titleH + VISA_BOX_HEIGHT;
     this.ensure(totalH + 4);
     this.markSection("Visas");
     const doc = this.doc;
@@ -1298,7 +1528,7 @@ class Flow {
     doc.setFontSize(11);
     doc.setTextColor(...NAVY);
     doc.text("Visas", M, this.y + 4);
-    drawVisaBlock(doc, M, this.y + titleH, IW, list);
+    drawVisaBlock(doc, M, this.y + titleH, IW, boxes);
     this.y += totalH + G;
   }
 }
@@ -1317,39 +1547,23 @@ function drawAttachmentPages(
       "Pièce jointe",
       `${cap(fmtLong(reportDate))} — ${file.fileName}`,
     );
-    const infoRect = { x: M, y: CONTENT_TOP, w: IW, h: 36 };
-    const infoBox = card(
-      doc,
-      infoRect.x,
-      infoRect.y,
-      infoRect.w,
-      infoRect.h,
-      "Fichier inclus dans le rapport",
-    );
-    fitItems(
-      doc,
-      [
-        { text: clean(file.fileName), bold: true },
-        {
-          text: `${clean(file.fileType || "Fichier")}  ·  ${formatFileSize(file.fileSize)}  ·  Ajouté le ${fmtShort(file.createdAt)}`,
-          grey: true,
-        },
-      ],
-      infoBox,
-    );
-
     if (!file.fileType.toLowerCase().startsWith("image/")) {
       const documentBox = card(
         doc,
         M,
-        infoRect.y + infoRect.h + G,
+        CONTENT_TOP,
         IW,
-        BOTTOM - infoRect.y - infoRect.h - G,
+        Math.min(48, BOTTOM - CONTENT_TOP),
         "Document joint",
       );
       fitItems(
         doc,
         [
+          { text: clean(file.fileName), bold: true },
+          {
+            text: `${clean(file.fileType || "Fichier")}  ·  ${formatFileSize(file.fileSize)}  ·  Ajouté le ${fmtShort(file.createdAt)}`,
+            grey: true,
+          },
           {
             text: "Ce document accompagne le rapport. Ouvrez l'application pour le consulter ou le télécharger.",
           },
@@ -1363,12 +1577,11 @@ function drawAttachmentPages(
       const buffer = getFileBuffer(file.filePath);
       if (!buffer) continue;
 
-      const imageProps = doc.getImageProperties(buffer);
       const imageRect = {
         x: M,
-        y: infoRect.y + infoRect.h + G,
+        y: CONTENT_TOP,
         w: IW,
-        h: BOTTOM - infoRect.y - infoRect.h - G,
+        h: BOTTOM - CONTENT_TOP,
       };
       const imageBox = card(
         doc,
@@ -1376,24 +1589,25 @@ function drawAttachmentPages(
         imageRect.y,
         imageRect.w,
         imageRect.h,
-        "Aperçu",
+        "Aperçu de l'image",
       );
-      const x = imageBox.x;
-      const y = imageBox.y;
-      const maxW = imageBox.w;
-      const maxH = imageBox.h;
-      const scale = Math.min(maxW / imageProps.width, maxH / imageProps.height);
-      const width = imageProps.width * scale;
-      const height = imageProps.height * scale;
-
-      doc.addImage(
-        buffer,
-        imageProps.fileType,
-        x + (maxW - width) / 2,
-        y + (maxH - height) / 2,
-        width,
-        height,
-      );
+      // Fond blanc et cadre discret autour de l'image pour un rendu net.
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.2);
+      doc.rect(imageBox.x, imageBox.y, imageBox.w, imageBox.h, "FD");
+      const padding = 3;
+      const placed = drawImageFit(doc, buffer, imageBox, padding);
+      if (placed) {
+        doc.setDrawColor(...LINE);
+        doc.setLineWidth(0.28);
+        doc.rect(
+          placed.x - 0.4,
+          placed.y - 0.4,
+          placed.w + 0.8,
+          placed.h + 0.8,
+        );
+      }
     } catch (error) {
       console.warn("Failed to add image to PDF:", error);
     }
@@ -1427,17 +1641,24 @@ function startDocumentPages(
 
 /* --------------------------- Rapport journalier -------------------------- */
 
+export type DailyPdfOptions = {
+  project?: Project | null | undefined;
+  config?: ReportConfig | null | undefined;
+};
+
 function renderDailyDoc(
   profile: Profile | null,
   report: Report,
   attachments: Attachment[],
   tocEntries: { label: string; page: number }[] | null,
+  options: DailyPdfOptions = {},
 ): jsPDF {
   applyRenderSettings(resolvePdfSettings(profile?.pdfSettings));
   const ctx = makeContext(profile);
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const author = ctx.author;
   const subtitle = cap(fmtLong(report.reportDate));
+  const config = resolveReportConfig(options.config);
   doc.setProperties({
     title: `Rapport journalier - ${report.reportDate}`,
     author,
@@ -1451,6 +1672,9 @@ function renderDailyDoc(
       title: "Rapport journalier",
       subtitle,
       badge: "Rapport de stage",
+      extraPairs: options.project
+        ? [["Projet suivi", options.project.name]]
+        : undefined,
     },
     tocEntries,
     `Rapport journalier — ${subtitle}`,
@@ -1477,29 +1701,39 @@ function renderDailyDoc(
     ["Horaires", hours || "-"],
   ]);
 
-  flow.card("Mise à jour clé", paraItems(report.keyUpdate));
-  flow.card("Résumé du travail", paraItems(report.summary));
-  flow.card("Tâches réalisées", bulletItems(report.tasks));
-  const techs = (Array.isArray(report.technologies) ? report.technologies : [])
-    .map((t) => clean(typeof t === "string" ? t : String(t ?? "")))
-    .filter(Boolean);
-  flow.card(
-    "Technologies utilisées",
-    techs.length ? [{ text: techs.join("  •  ") }] : [],
-  );
-  flow.card("Difficultés rencontrées", paraItems(report.difficulties));
-  flow.card("Solutions / apprentissages", paraItems(report.solutions));
-  flow.card("Travail prévu pour demain", paraItems(report.tomorrowPlan));
-  flow.card("Commentaires", paraItems(report.comments));
-  if (report.needsHelp) {
-    flow.card("Besoin d'aide", paraItems(report.helpDetails || "Oui"));
+  if (options.project) {
+    flow.infoCard("Projet associé", projectPairs(options.project), 2);
+    if (clean(options.project.description)) {
+      flow.card(
+        "Description du projet",
+        paraItems(options.project.description),
+      );
+    }
   }
 
+  for (const chapter of config.chapters) {
+    if (!chapter.enabled) continue;
+    if (
+      chapter.id === "helpDetails" &&
+      config.chapters.some((item) => item.enabled && item.id === "needsHelp") &&
+      !report.needsHelp
+    ) {
+      continue;
+    }
+    flow.card(chapter.label, chapterItems(report, chapter));
+  }
+
+  flow.visa(profile, {
+    signatures: {
+      intern: report.includeSignature ? report : null,
+      supervisor: report.includeSupervisorSignature ? report : null,
+    },
+  });
+
   if (attachments.length > 0) {
-    flow.noteSection("Pièces jointes");
+    flow.noteSectionAt("Pièces jointes", flow.currentPage + 1);
     drawAttachmentPages(doc, ctx, attachments, report.reportDate);
   }
-  flow.visa(profile);
   stampFooters(doc, ctx);
   attachTocEntries(doc, pageMap);
   return doc;
@@ -1509,10 +1743,11 @@ export async function generateDailyPdf(
   report: Report,
   profile: Profile | null,
   attachments: Attachment[],
+  options: DailyPdfOptions = {},
 ): Promise<Buffer> {
-  const firstPass = renderDailyDoc(profile, report, attachments, null);
+  const firstPass = renderDailyDoc(profile, report, attachments, null, options);
   const entries = extractTocEntries(firstPass);
-  const final = renderDailyDoc(profile, report, attachments, entries);
+  const final = renderDailyDoc(profile, report, attachments, entries, options);
   return Buffer.from(final.output("arraybuffer"));
 }
 
@@ -1526,6 +1761,7 @@ function renderWeeklyDoc(
   weekNo: number | undefined,
   allAttachments: Attachment[],
   tocEntries: { label: string; page: number }[] | null,
+  projectList: Project[] = [],
 ): jsPDF {
   applyRenderSettings(resolvePdfSettings(profile?.pdfSettings));
   const sorted = [...reports].sort((a, b) =>
@@ -1535,6 +1771,12 @@ function renderWeeklyDoc(
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const author = ctx.author;
   const subtitle = `Semaine du ${fmtShort(from)} au ${fmtShort(to)}`;
+  const projectById = new Map(
+    projectList.map((project) => [project.id, project]),
+  );
+  const projectName = (report: Report): string =>
+    report.projectId ? clean(projectById.get(report.projectId)?.name) : "";
+  const reportById = new Map(sorted.map((report) => [report.id, report]));
   doc.setProperties({
     title: `Rapport hebdomadaire - ${from}`,
     author,
@@ -1580,24 +1822,42 @@ function renderWeeklyDoc(
     ["Période", `${fmtShort(from)} - ${fmtShort(to)}`],
   ]);
 
+  if (sorted.length) {
+    const counts = new Map<string, number>();
+    for (const report of sorted) {
+      const key = projectName(report) || "Sans projet";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    flow.card(
+      "Projets suivis",
+      Array.from(counts.entries()).map(([name, count]) => ({
+        text: `${name} — ${count} rapport${count > 1 ? "s" : ""}`,
+        bullet: true,
+      })),
+    );
+  }
+
   const summaryItems: Item[] = sorted
     .map((r) => ({ r, t: clean(r.keyUpdate) || clean(r.summary) }))
     .filter((x) => x.t)
-    .map((x) => ({
-      text: `${fmtLong(x.r.reportDate)} : ${x.t}`,
-      bullet: true,
-    }));
+    .map((x) => {
+      const project = projectName(x.r);
+      return {
+        text: `${project ? `[${project}] ` : ""}${fmtLong(x.r.reportDate)} : ${x.t}`,
+        bullet: true,
+      };
+    });
   flow.card("Résumé de la semaine", summaryItems);
 
-  const workItems: Item[] = bulletItems(
-    Array.from(
-      new Set(sorted.flatMap((r) => (Array.isArray(r.tasks) ? r.tasks : []))),
-    ),
+  const weekTasks = new Set(
+    sorted.flatMap((r) => (Array.isArray(r.tasks) ? r.tasks : [])),
   );
+  const workItems: Item[] = bulletItems(Array.from(weekTasks));
   sorted.forEach((r) => {
     if (clean(r.summary)) {
+      const project = projectName(r);
       workItems.push({
-        text: cap(fmtLong(r.reportDate)),
+        text: `${cap(fmtLong(r.reportDate))}${project ? ` — ${project}` : ""}`,
         bold: true,
         grey: true,
         gapBefore: 3,
@@ -1624,7 +1884,10 @@ function renderWeeklyDoc(
   const collect = (k: keyof Report) =>
     sorted
       .filter((r) => clean(r[k] as string))
-      .map((r) => `${fmtShort(r.reportDate)} : ${clean(r[k] as string)}`);
+      .map((r) => {
+        const project = projectName(r);
+        return `${fmtShort(r.reportDate)}${project ? ` [${project}]` : ""} : ${clean(r[k] as string)}`;
+      });
 
   flow.card("Difficultés rencontrées", bulletItems(collect("difficulties")));
   flow.card(
@@ -1643,51 +1906,79 @@ function renderWeeklyDoc(
     ),
   );
 
+  if (allAttachments.length > 0) {
+    flow.noteSection("Pièces jointes");
+    const attachmentItems: Item[] = allAttachments.map((file) => {
+      const report = reportById.get(file.reportId);
+      const project = report ? projectName(report) : "";
+      const date = report
+        ? fmtLong(report.reportDate)
+        : fmtShort(file.createdAt);
+      return {
+        text: `${file.fileName} — ${date}${project ? ` · ${project}` : ""}`,
+        bullet: true,
+      };
+    });
+    flow.card("Pièces jointes", attachmentItems);
+  }
+
   const images = allAttachments.filter((a) => a.fileType.startsWith("image/"));
-  if (images.length > 0) {
-    const imageItems: Item[] = images.map((img) => ({
-      text: `${img.fileName} (${fmtShort(img.createdAt)})`,
-      bullet: true,
-    }));
-    flow.card("Pièces jointes (images)", imageItems);
-
-    for (const img of images) {
-      try {
-        const buffer = getFileBuffer(img.filePath);
-        if (!buffer) continue;
-
-        const imgProps = doc.getImageProperties(buffer);
-        const imgW = imgProps.width;
-        const imgH = imgProps.height;
-
-        let w = IW;
-        let h = (imgH / imgW) * IW;
-
-        if (h > PH - 2 * M) {
-          h = PH - 2 * M;
-          w = (imgW / imgH) * h;
-        }
-
-        flow.ensure(h + 10);
-        doc.addImage(buffer, imgProps.fileType, M, flow.y, w, h);
-        flow.y += h + 3;
-
-        doc.setFont(FONT, "italic");
-        doc.setFontSize(8);
-        doc.setTextColor(...GREY);
-        const caption =
-          img.fileName.length > 50
-            ? img.fileName.slice(0, 47) + "..."
-            : img.fileName;
-        doc.text(caption, M, flow.y + 4);
-        flow.y += 10;
-      } catch (e) {
-        console.warn("Failed to add image to weekly PDF:", e);
-      }
+  for (const img of images) {
+    try {
+      const buffer = getFileBuffer(img.filePath);
+      if (!buffer) continue;
+      const report = reportById.get(img.reportId);
+      const project = report ? projectName(report) : "";
+      const maxW = IW - 2 * CARD_PAD_X - 2;
+      const maxH =
+        BOTTOM - CONTENT_TOP - CARD_CONTENT_OFFSET - CARD_BOTTOM_PAD - 12;
+      const imgProps = doc.getImageProperties(buffer);
+      const scale = Math.min(maxW / imgProps.width, maxH / imgProps.height);
+      const w = imgProps.width * scale;
+      const h = imgProps.height * scale;
+      const boxH = CARD_CONTENT_OFFSET + h + 11 + CARD_BOTTOM_PAD;
+      if (flow.y + boxH > BOTTOM) flow.newPage();
+      const box = card(
+        doc,
+        M,
+        flow.y,
+        IW,
+        boxH,
+        project ? `Pièce jointe — ${project}` : "Pièce jointe",
+      );
+      const imgX = box.x + (box.w - w) / 2;
+      const imgY = box.y;
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.2);
+      doc.rect(imgX, imgY, w, h, "FD");
+      drawImageFit(doc, buffer, { x: imgX, y: imgY, w, h }, 0);
+      doc.setFont(FONT, "italic");
+      doc.setFontSize(8);
+      doc.setTextColor(...GREY);
+      const dateLabel = report
+        ? fmtShort(report.reportDate)
+        : fmtShort(img.createdAt);
+      const caption = `${dateLabel} · ${clean(img.fileName)}`;
+      doc.text(fitText(doc, caption, box.w), box.x, box.y + h + 5);
+      flow.y += boxH + G;
+    } catch (e) {
+      console.warn("Failed to add image to weekly PDF:", e);
     }
   }
 
-  flow.visa(profile);
+  const latestInternSignature = [...sorted]
+    .reverse()
+    .find((report) => report.includeSignature);
+  const latestSupervisorSignature = [...sorted]
+    .reverse()
+    .find((report) => report.includeSupervisorSignature);
+  flow.visa(profile, {
+    signatures: {
+      intern: latestInternSignature ?? null,
+      supervisor: latestSupervisorSignature ?? null,
+    },
+  });
   stampFooters(doc, ctx);
   attachTocEntries(doc, pageMap);
   return doc;
@@ -1719,6 +2010,7 @@ export async function generateWeeklyPdf(
   to: string,
   weekNo?: number,
   allAttachments: Attachment[] = [],
+  projectList: Project[] = [],
 ): Promise<Buffer> {
   const firstPass = renderWeeklyDoc(
     profile ?? null,
@@ -1728,6 +2020,7 @@ export async function generateWeeklyPdf(
     weekNo,
     allAttachments,
     null,
+    projectList,
   );
   const entries = extractTocEntries(firstPass);
   const final = renderWeeklyDoc(
@@ -1738,6 +2031,7 @@ export async function generateWeeklyPdf(
     weekNo,
     allAttachments,
     entries,
+    projectList,
   );
   return Buffer.from(final.output("arraybuffer"));
 }
@@ -2048,11 +2342,13 @@ function renderTimesheetDoc(
     ],
   ]);
 
-  flow.visa(profile, [
-    { label: "Le stagiaire", name: fullName(profile) },
-    { label: "Le maître de stage", name: profile?.supervisor ?? "" },
-    { label: "Le tuteur pédagogique", name: profile?.pedagogicalTutor ?? "" },
-  ]);
+  flow.visa(profile, {
+    boxes: [
+      { label: "Le stagiaire", name: fullName(profile) },
+      { label: "Le maître de stage", name: profile?.supervisor ?? "" },
+      { label: "Le tuteur pédagogique", name: profile?.pedagogicalTutor ?? "" },
+    ],
+  });
   stampFooters(doc, ctx);
   return doc;
 }

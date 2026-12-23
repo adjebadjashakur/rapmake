@@ -1,4 +1,5 @@
 import type { PdfSettings } from "./pdfSettings";
+import type { ReportConfig } from "./reportConfig";
 
 /**
  * Client HTTP de l'API (voir `server/api/**`).
@@ -54,7 +55,7 @@ export async function apiGetProfile() {
   return fetchApi<Profile | null>("/profile");
 }
 
-export async function apiSaveProfile(profile: ProfileInput) {
+export async function apiSaveProfile(profile: Partial<ProfileInput>) {
   return fetchApi<Profile>("/profile", {
     method: "POST",
     body: JSON.stringify(profile),
@@ -92,18 +93,114 @@ export async function apiDeleteLogo(kind: LogoKind) {
   });
 }
 
+export function apiSignatureUrl(cacheKey?: string | number) {
+  const base = `${API_BASE}/profile/signature`;
+  return cacheKey !== undefined ? `${base}?v=${cacheKey}` : base;
+}
+
+export function apiSupervisorSignatureUrl(cacheKey?: string | number) {
+  const base = `${API_BASE}/profile/supervisor-signature`;
+  return cacheKey !== undefined ? `${base}?v=${cacheKey}` : base;
+}
+
+async function uploadSignatureFile(path: string, file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as Profile;
+}
+
+export async function apiUploadSignature(file: File) {
+  return uploadSignatureFile("/profile/signature", file);
+}
+
+export async function apiDeleteSignature() {
+  return fetchApi<Profile | { success: true }>("/profile/signature", {
+    method: "DELETE",
+  });
+}
+
+export async function apiUploadSupervisorSignature(file: File) {
+  return uploadSignatureFile("/profile/supervisor-signature", file);
+}
+
+export async function apiDeleteSupervisorSignature() {
+  return fetchApi<Profile | { success: true }>(
+    "/profile/supervisor-signature",
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+/* ------------------------------- Projets ------------------------------- */
+
+export type Project = {
+  id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  color: string;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ProjectInput = {
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  color?: string;
+  archived?: boolean;
+};
+
+export async function apiGetProjects() {
+  return fetchApi<Project[]>("/projects");
+}
+
+export async function apiGetProject(id: string) {
+  return fetchApi<Project>(`/projects/${id}`);
+}
+
+export async function apiCreateProject(input: ProjectInput) {
+  return fetchApi<Project>("/projects", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiUpdateProject(
+  id: string,
+  input: Partial<ProjectInput>,
+) {
+  return fetchApi<Project>(`/projects/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function apiDeleteProject(id: string) {
+  return fetchApi<void>(`/projects/${id}`, { method: "DELETE" });
+}
+
 /* ------------------------------ Rapports ------------------------------- */
 
 export async function apiGetReports(filters?: {
   from?: string;
   to?: string;
   status?: ReportStatus;
+  projectId?: string;
   q?: string;
 }) {
   const params = new URLSearchParams();
   if (filters?.from) params.set("from", filters.from);
   if (filters?.to) params.set("to", filters.to);
   if (filters?.status) params.set("status", filters.status);
+  if (filters?.projectId) params.set("projectId", filters.projectId);
   if (filters?.q) params.set("q", filters.q);
   const query = params.toString();
   return fetchApi<DailyReport[]>(`/reports${query ? `?${query}` : ""}`);
@@ -113,8 +210,16 @@ export async function apiGetReport(id: string) {
   return fetchApi<DailyReport>(`/reports/${id}`);
 }
 
-export async function apiGetReportByDate(date: string) {
-  return fetchApi<DailyReport | null>(`/reports/by-date/${date}`);
+export async function apiGetReportByDate(
+  date: string,
+  projectId?: string | null,
+) {
+  const params = new URLSearchParams();
+  if (projectId) params.set("projectId", projectId);
+  const query = params.toString();
+  return fetchApi<DailyReport | null>(
+    `/reports/by-date/${date}${query ? `?${query}` : ""}`,
+  );
 }
 
 export async function apiCreateReport(report: ReportInput) {
@@ -256,10 +361,13 @@ export async function apiDeleteStageDay(dayDate: string) {
 export type BackupRestoreResult = {
   success: boolean;
   profileRestored: number;
+  projectsRestored: number;
   reportsRestored: number;
   attachmentsRestored: number;
   templatesRestored: number;
   logosRestored: number;
+  signatureRestored: number;
+  supervisorSignatureRestored: number;
   stageDocumentsRestored: number;
   stageMilestonesRestored: number;
   stageDaysRestored: number;
@@ -318,9 +426,15 @@ export function apiDailyPdfUrl(id: string, preview = false) {
   return `${API_BASE}/pdf/daily/${id}${preview ? "?preview=true" : ""}`;
 }
 
-export function apiWeeklyPdfUrl(from: string, to: string, weekNo?: number) {
+export function apiWeeklyPdfUrl(
+  from: string,
+  to: string,
+  weekNo?: number,
+  projectId?: string,
+) {
   const params = new URLSearchParams({ from, to });
   if (weekNo && weekNo > 0) params.set("weekNo", String(weekNo));
+  if (projectId) params.set("projectId", projectId);
   return `${API_BASE}/pdf/weekly?${params.toString()}`;
 }
 
@@ -345,12 +459,18 @@ export function apiSynthesisPdfUrl(
 
 export function apiExportUrl(
   format: "markdown" | "csv" | "zip",
-  filters?: { from?: string; to?: string; status?: ReportStatus },
+  filters?: {
+    from?: string;
+    to?: string;
+    status?: ReportStatus;
+    projectId?: string;
+  },
 ) {
   const params = new URLSearchParams();
   if (filters?.from) params.set("from", filters.from);
   if (filters?.to) params.set("to", filters.to);
   if (filters?.status) params.set("status", filters.status);
+  if (filters?.projectId) params.set("projectId", filters.projectId);
   const query = params.toString();
   return `${API_BASE}/export/${format}${query ? `?${query}` : ""}`;
 }
@@ -383,21 +503,37 @@ export type Profile = {
   remotePolicy: string | null;
   companyLogo: string | null;
   schoolLogo: string | null;
+  signatureName: string | null;
+  signatureRole: string | null;
+  signatureImage: string | null;
+  supervisorSignatureName: string | null;
+  supervisorSignatureRole: string | null;
+  supervisorSignatureImage: string | null;
   pdfSettings: PdfSettings | null;
+  reportConfig: ReportConfig | null;
   createdAt: string;
   updatedAt: string;
 };
 
 export type ProfileInput = Omit<
   Profile,
-  "id" | "createdAt" | "updatedAt" | "companyLogo" | "schoolLogo"
+  | "id"
+  | "createdAt"
+  | "updatedAt"
+  | "companyLogo"
+  | "schoolLogo"
+  | "signatureImage"
+  | "supervisorSignatureImage"
 >;
 
 export type ReportStatus = "brouillon" | "termine" | "archive";
 
+export type ReportCustomFields = Record<string, string | string[]>;
+
 export type DailyReport = {
   id: string;
   reportDate: string;
+  projectId: string | null;
   startTime: string | null;
   endTime: string | null;
   keyUpdate: string | null;
@@ -410,6 +546,15 @@ export type DailyReport = {
   needsHelp: boolean;
   helpDetails: string | null;
   comments: string | null;
+  customFields: ReportCustomFields;
+  includeSignature: boolean;
+  signerName: string | null;
+  signerRole: string | null;
+  signatureDate: string | null;
+  includeSupervisorSignature: boolean;
+  supervisorSignerName: string | null;
+  supervisorSignerRole: string | null;
+  supervisorSignatureDate: string | null;
   status: ReportStatus;
   createdAt: string;
   updatedAt: string;

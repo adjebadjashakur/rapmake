@@ -9,6 +9,7 @@ import {
   Palette,
   Settings,
   Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import { apiGetProfile, type Profile } from "@/lib/api";
 import { fullName } from "@/lib/format";
@@ -45,6 +46,12 @@ const NAV = [
     label: "Dossier de stage",
     short: "Dossier",
     icon: GraduationCap,
+  },
+  {
+    to: "/config",
+    label: "Configuration",
+    short: "Config",
+    icon: SlidersHorizontal,
   },
   {
     to: "/appearance",
@@ -145,19 +152,19 @@ function Layout() {
         </header>
         <nav
           aria-label="Navigation principale"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-2 shadow-[0_-8px_30px_-20px_rgba(15,23,42,0.3)] backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-8 border-t bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom),0.35rem)] pt-2 shadow-[0_-8px_30px_-20px_rgba(15,23,42,0.3)] backdrop-blur-xl md:hidden"
         >
           {NAV.map((item) => (
             <Link
               key={item.to}
               to={item.to}
-              className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 text-[9px] font-semibold text-muted-foreground"
+              className="flex min-w-0 flex-col items-center gap-0.5 rounded-xl px-0 py-1.5 text-[8px] font-semibold text-muted-foreground"
               activeProps={{
                 className: "!text-primary",
               }}
             >
-              <item.icon className="h-5 w-5" />{" "}
-              <span className="truncate">{item.short}</span>
+              <item.icon className="h-4 w-4" />{" "}
+              <span className="w-full truncate text-center">{item.short}</span>
             </Link>
           ))}
         </nav>

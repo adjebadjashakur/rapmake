@@ -8,6 +8,7 @@ import {
   FileImage,
   FileText,
   Paperclip,
+  PenLine,
   Trash2,
   Upload,
   X,
@@ -18,13 +19,17 @@ import {
   apiDeleteAttachment,
   apiDeleteReport,
   apiDownloadAttachmentUrl,
-  apiPreviewAttachmentUrl,
   apiGetAttachments,
+  apiGetProfile,
+  apiGetProjects,
   apiGetReport,
+  apiPreviewAttachmentUrl,
   apiUpdateReport,
   apiUploadAttachment,
   type Attachment,
   type DailyReport,
+  type Profile,
+  type Project,
   type ReportInput,
 } from "@/lib/api";
 import { fmtLong, fmtShort } from "@/lib/dates";
@@ -32,6 +37,7 @@ import { formatSize } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader } from "@/components/Loader";
+import { ConfirmDialog } from "@/components/Modal";
 
 export const Route = createFileRoute("/_authenticated/reports/$id")({
   head: () => ({
@@ -56,25 +62,45 @@ function ReportPage() {
   const navigate = useNavigate();
   const [report, setReport] = useState<DailyReport | null>(null);
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [previewFile, setPreviewFile] = useState<Attachment | null>(null);
+  const [confirmDeleteReport, setConfirmDeleteReport] = useState(false);
+  const [fileToDelete, setFileToDelete] = useState<Attachment | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const latestInput = useRef<ReportInput | null>(null);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
-    Promise.all([apiGetReport(id), apiGetAttachments(id)])
-      .then(([loadedReport, loadedFiles]) => {
+    Promise.all([
+      apiGetReport(id),
+      apiGetAttachments(id),
+      apiGetProfile(),
+      apiGetProjects(),
+    ])
+      .then(([loadedReport, loadedFiles, loadedProfile, loadedProjects]) => {
+        if (!active) return;
         setReport(loadedReport);
         setFiles(loadedFiles);
+        setProfile(loadedProfile);
+        setProjects(loadedProjects);
       })
-      .catch((error) =>
-        toast.error(error instanceof Error ? error.message : "Erreur"),
-      )
-      .finally(() => setLoading(false));
+      .catch((error) => {
+        if (active) {
+          toast.error(error instanceof Error ? error.message : "Erreur");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const autoSave = useCallback(
@@ -104,10 +130,10 @@ function ReportPage() {
   }
 
   async function remove() {
-    if (!confirm("Supprimer ce rapport ?")) return;
     try {
       await apiDeleteReport(id);
       toast.success("Rapport supprimé");
+      setConfirmDeleteReport(false);
       navigate({ to: "/reports" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erreur");
@@ -130,22 +156,52 @@ function ReportPage() {
     setUploading(false);
   }
 
-  async function removeFile(fileId: string) {
+  async function removeFile(fileId: string): Promise<boolean> {
     try {
       await apiDeleteAttachment(fileId);
       setFiles((previous) => previous.filter((f) => f.id !== fileId));
       setPreviewFile((current) => (current?.id === fileId ? null : current));
+      setFileToDelete((current) => (current?.id === fileId ? null : current));
       toast.success("Fichier supprimé");
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erreur");
+      return false;
     }
   }
+
+  const project = report.projectId
+    ? projects.find((item) => item.id === report.projectId)
+    : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-muted-foreground">Rapport journalier</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">Rapport journalier</p>
+            {project && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-xs font-semibold">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: project.color }}
+                  aria-hidden="true"
+                />
+                {project.name}
+                {project.code ? ` · ${project.code}` : ""}
+              </span>
+            )}
+            {(report.includeSignature || report.includeSupervisorSignature) && (
+              <span className="inline-flex items-center gap-1 rounded-full border bg-primary/5 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                <PenLine className="h-3 w-3" />
+                {report.includeSignature && report.includeSupervisorSignature
+                  ? "Signatures électroniques"
+                  : report.includeSupervisorSignature
+                    ? "Signature du maître de stage"
+                    : "Signature électronique"}
+              </span>
+            )}
+          </div>
           <h1 className="text-3xl font-bold capitalize">
             {fmtLong(report.reportDate)}
           </h1>
@@ -171,7 +227,7 @@ function ReportPage() {
           </Button>
           <Button
             variant="outline"
-            onClick={remove}
+            onClick={() => setConfirmDeleteReport(true)}
             className="text-destructive"
             aria-label="Supprimer le rapport"
           >
@@ -179,6 +235,22 @@ function ReportPage() {
           </Button>
         </div>
       </div>
+
+      <ReportForm
+        key={report.id}
+        initial={report}
+        onSubmit={save}
+        onAutoSave={autoSave}
+        onChangeReport={(next) =>
+          setReport((previous) =>
+            previous ? { ...previous, ...next } : previous,
+          )
+        }
+        saving={saving}
+        projects={projects}
+        profile={profile}
+        reportConfig={profile?.reportConfig}
+      />
 
       <section
         onDragOver={(event) => {
@@ -257,7 +329,7 @@ function ReportPage() {
                 key={file.id}
                 file={file}
                 onPreview={() => setPreviewFile(file)}
-                onRemove={() => void removeFile(file.id)}
+                onRemove={() => setFileToDelete(file)}
               />
             ))}
           </div>
@@ -271,17 +343,27 @@ function ReportPage() {
         />
       )}
 
-      <ReportForm
-        key={report.id}
-        initial={report}
-        onSubmit={save}
-        onAutoSave={autoSave}
-        onChangeReport={(next) =>
-          setReport((previous) =>
-            previous ? { ...previous, ...next } : previous,
-          )
+      <ConfirmDialog
+        open={confirmDeleteReport}
+        title="Supprimer ce rapport ?"
+        description="Le rapport, ses pièces jointes et leurs fichiers seront définitivement supprimés."
+        confirmLabel="Supprimer le rapport"
+        onClose={() => setConfirmDeleteReport(false)}
+        onConfirm={remove}
+      />
+      <ConfirmDialog
+        open={!!fileToDelete}
+        title="Supprimer cette pièce jointe ?"
+        description={
+          fileToDelete
+            ? `Le fichier « ${fileToDelete.fileName} » sera définitivement supprimé du rapport.`
+            : undefined
         }
-        saving={saving}
+        confirmLabel="Supprimer le fichier"
+        onClose={() => setFileToDelete(null)}
+        onConfirm={async () => {
+          if (fileToDelete) await removeFile(fileToDelete.id);
+        }}
       />
     </div>
   );

@@ -48,14 +48,35 @@ dans chaque document.
 
 - 📝 **Rapport journalier** — date, horaires, actualité clé, résumé, tâches, technologies,
   difficultés/solutions, plan du lendemain, besoin d'aide, commentaires et statut
-  (`brouillon`, `terminé`, `archivé`). Sauvegarde automatique des modifications.
+  (`brouillon`, `terminé`, `archivé`). Projet associé, champs personnalisés, signature
+  électronique et sauvegarde automatique des modifications.
+- 📁 **Suivi de projets** — suivez **un ou deux projets en parallèle** (ou plus) depuis la
+  page **Configuration** : nom unique, code, description, couleur et archivage. Chaque
+  rapport est rattaché à un projet (ou reste général), les tableaux de bord, le
+  calendrier, les listes, les filtres et les PDF distinguent les projets, et plusieurs
+  rapports peuvent être rédigés le même jour pour des projets différents.
+- 🧩 **Chapitres dynamiques** — personnalisez l'ordre, les titres, l'affichage et le type
+  (`texte court`, `texte long`, `liste`) des 10 chapitres intégrés et ajoutez vos propres
+  champs `custom_*` depuis le **menu de configuration**. Les champs sont enregistrés par
+  rapport et repris dans le formulaire, les PDF, le Markdown et le CSV.
+- ✍️ **Double signature électronique** — importez jusqu'à deux images PNG/JPEG (2 Mo
+  max), l'une pour **le stagiaire** et l'autre pour **le maître de stage**, avec le nom
+  et la fonction de chacun dans la configuration. Chaque rapport peut inclure
+  séparément l'une, l'autre ou les deux signatures avec des informations
+  personnalisables ; dans le PDF, chaque signature incluse est apposée directement dans
+  le bloc **Visas** (zone Date renseignée et zone Signature avec l'image, le nom et la
+  fonction). Les exports Markdown et CSV reprennent les deux signatures.
 - ⚡ **Modèles rapides** — enregistrez vos tâches et technologies récurrentes en base
-  pour préremplir un rapport en un clic, puis supprimez-les depuis le formulaire.
+  pour préremplir un rapport en un clic, puis supprimez-les depuis le formulaire via une
+  modale de confirmation maison.
 - 📎 **Pièces jointes sécurisées** — ajout de fichiers (10 Mo max par défaut), aperçu
   intégré des images et PDF, téléchargement, suppression et recherche par nom de fichier.
-  Les extensions et types MIME sont filtrés, les fichiers servis avec `nosniff`.
+  Les pièces jointes s'ajoutent **après l'enregistrement du rapport** (mention sur la
+  page « Rapport journalier »). Les extensions et types MIME sont filtrés, les fichiers
+  servis avec `nosniff`.
 - 🗓️ **Calendrier et tableau de bord** — progression du stage, jours documentés, semaines
-  couvertes, brouillons en attente et accès rapide aux rapports.
+  couvertes, brouillons en attente, suivi par projet (nombre de rapports, heures, dernier
+  rapport) et accès rapide aux rapports, y compris plusieurs rapports le même jour.
 - 🎓 **Dossier de stage** — documents administratifs et check-list (statut, échéance,
   notes, pièce jointe), jalons et livrables avec progression, et cadre du stage
   (établissement, formation, tuteur pédagogique, maître de stage, durée hebdomadaire,
@@ -63,9 +84,15 @@ dans chaque document.
 - ⏱️ **Relevé mensuel d'heures** — jours ouvrés calculés depuis les rapports, télétravail,
   absences, congés et jours fériés, totaux mensuels et relevé PDF signable.
 - 📄 **PDF soignés et personnalisables** — rapports journalier (avec annexes) et
-  hebdomadaire, relevé mensuel et **bilan de stage** générés côté serveur avec jsPDF :
-  page de garde, sommaire paginé, en-têtes avec logos, pied de page, mention de
-  confidentialité et blocs de visa. Une page dédiée **Apparence des PDF** dans la
+  hebdomadaire, relevé mensuel et **bilan de stage** générés côté serveur avec jsPDF : page de garde, sommaire paginé, en-têtes avec logos, pied de page, mention
+  de confidentialité et blocs de visa. Chaque page porte la mention obligatoire
+  « **Document généré avec rapMake.** ». Les pièces jointes occupent une page dédiée :
+  les images sont présentées en pleine page dans un cadre « **Aperçu de l'image** » avec
+  un en-tête de page (date et nom du fichier), sans la carte « Fichier inclus dans le
+  rapport » ; les autres fichiers affichent une carte « **Document joint** » avec leurs
+  métadonnées. Les signatures électroniques incluses du stagiaire et/ou du maître de
+  stage sont apposées dans les cases Date et Signature du bloc Visas.
+  Une page dédiée **Apparence des PDF** dans la
   navigation propose **5 styles** dont un modèle **IFNTI** inspiré du logo de
   l'établissement (bleu, orange, gris et motifs géométriques), une palette principale
   et secondaire personnalisable, le choix de la police (sans serif, serif, monospace),
@@ -79,9 +106,15 @@ dans chaque document.
   bilan, dossier de stage, Markdown et CSV).
 - 🔔 **Rappels de saisie** — notification navigateur ou toast à l'heure et les jours
   ouvrés de votre choix, y compris via le service worker.
-- 💾 **Sauvegarde et restauration** — export JSON v3 complet (profil, logos, rapports,
-  pièces jointes, modèles, documents, jalons et journées de stage) et restauration
-  transactionnelle depuis les réglages.
+- 💾 **Sauvegarde et restauration** — export JSON v5 complet (projet, profil et
+  configuration des chapitres, signatures électroniques du stagiaire et du maître de
+  stage, logos, rapports avec champs personnalisés et les deux signatures, pièces
+  jointes, modèles, documents, jalons et journées de stage) et restauration
+  transactionnelle depuis les réglages. Les sauvegardes v1 à v4 restent importables.
+- 🪟 **Modales maison** — confirmations de suppression, restaurations et actions
+  sensibles utilisent des modales accessibles conçues dans le style de l'application
+  (portail, piège de focus, touche Échap, verrouillage du défilement), sans
+  `window.confirm`/`alert` natif.
 - 🌙 **Mode sombre** — thème clair/sombre mémorisé, sans flash au chargement et respect
   de la préférence système.
 - 📲 **PWA installable** — manifest, icônes et service worker (cache statique, hors-ligne
@@ -310,7 +343,11 @@ rapmake/
 │   │   ├── profile.get.ts
 │   │   ├── profile.post.ts
 │   │   ├── profile/logo/[kind].get.ts|post.ts|delete.ts  # Logos PNG/JPEG (2 Mo max)
-│   │   ├── reports.get.ts          # Filtres ?from=&to=&status=&q=
+│   │   ├── profile/signature.get.ts|post.ts|delete.ts    # Signature du stagiaire (PNG/JPEG, 2 Mo max)
+│   │   ├── profile/supervisor-signature.get.ts|post.ts|delete.ts  # Signature du maître de stage
+│   │   ├── projects.get.ts|post.ts                       # Projets suivis
+│   │   ├── projects/[id].get.ts|put.ts|delete.ts
+│   │   ├── reports.get.ts          # Filtres ?from=&to=&status=&q=&projectId=
 │   │   ├── reports.post.ts
 │   │   ├── reports/[id].get.ts
 │   │   ├── reports/[id].put.ts
@@ -338,14 +375,14 @@ rapmake/
 │   │   ├── pdf/timesheet.get.ts                    # Relevé mensuel PDF
 │   │   ├── pdf/synthesis.get.ts                    # Bilan de stage PDF
 │   │   ├── export/markdown.get.ts|csv.get.ts|zip.get.ts
-│   │   ├── backup.get.ts           # Export JSON v3 (profil, logos, rapports, PJ, stage)
-│   │   └── backup/restore.post.ts  # Restauration transactionnelle (Zod, 100 Mo max)
-│   ├── services.ts             # Logique métier (profil, rapports, stage, PDF, exports, backup)
+│   │   ├── backup.get.ts           # Export JSON v5 (profil, projets, 2 signatures, rapports, PJ, stage)
+│   │   └── backup/restore.post.ts  # Restauration transactionnelle (Zod, 100 Mo max, v1 à v5)
+│   ├── services.ts             # Logique métier (profil, projets, signatures, rapports, stage, PDF, exports, backup)
 │   ├── validation.ts           # Schémas Zod partagés + messages français
 │   ├── error.ts                # Gestionnaire d'erreurs (JSON homogène pour /api/**)
 │   ├── db/
 │   │   ├── client.ts           # Pool pg + client Drizzle
-│   │   ├── schema.ts           # profiles, reports, attachments, templates, stage_*
+│   │   ├── schema.ts           # profiles, projects, reports, attachments, templates, stage_*
 │   │   ├── ensureSchema.ts     # Applique les migrations au démarrage (cache + retry)
 │   │   ├── migrate.ts          # applyMigrations() (utilisé par ensureSchema)
 │   │   ├── migrate-cli.ts      # CLI `npm run db:migrate` (hors bundle Nitro)
@@ -358,9 +395,11 @@ rapmake/
 │   │   └── fileStorage.test.ts
 │   ├── utils/
 │   │   ├── request.ts          # parseBody / parseQuery / parseValue (Zod → HTTP 400, 413)
-│   │   ├── pdfGenerator.ts     # PDF journaliers, hebdo, relevé et bilan (jsPDF)
+│   │   ├── pdfGenerator.ts     # PDF journaliers, hebdo, relevé et bilan (jsPDF), signatures et images
+│   │   ├── reportConfig.ts     # Chapitres intégrés, champs personnalisés et résolution de configuration
 │   │   ├── pdfTheme.ts         # Styles, palette, options et résolution des préférences PDF
 │   │   ├── pdfGenerator.test.ts
+│   │   ├── pdfGenerator.features.test.ts
 │   │   ├── pdfGenerator.logo.test.ts
 │   │   ├── pdfTheme.test.ts
 │   │   ├── stage.ts            # Relevé mensuel, heures, occurrences
@@ -378,13 +417,14 @@ rapmake/
 │   │   ├── _authenticated.reports.index.tsx  # Filtres période, recherche, pagination
 │   │   ├── _authenticated.reports.new.tsx
 │   │   ├── _authenticated.reports.$id.tsx
+│   │   ├── _authenticated.config.tsx         # Projets, chapitres dynamiques et double signature
 │   │   ├── _authenticated.weekly.tsx
 │   │   ├── _authenticated.calendar.tsx
 │   │   ├── _authenticated.dossier.tsx        # Documents, jalons, relevé, exports
 │   │   ├── _authenticated.appearance.tsx     # Apparence des PDF et aperçu en direct
 │   │   └── _authenticated.settings.tsx       # Profil, logos, rappels, sauvegarde
-│   ├── components/             # ReportForm, ThemeToggle, PdfAppearanceSettings, PdfPreview, BrandMark…
-│   ├── lib/                    # api.ts, dates.ts, format.ts, stage.ts, pdfSettings.ts, reminders.ts…
+│   ├── components/             # ReportForm, SignatureSettings, Modal/ConfirmDialog, ThemeToggle, PdfAppearanceSettings, PdfPreview…
+│   ├── lib/                    # api.ts, dates.ts, format.ts, reportConfig.ts, stage.ts, pdfSettings.ts, reminders.ts…
 │   ├── test/                   # Tests Vitest (jsdom) et setup
 │   ├── routeTree.gen.ts        # Arbre de routes généré automatiquement
 │   └── styles.css              # Design system Tailwind v4 (tokens oklch, dark)
@@ -410,10 +450,11 @@ rapmake/
 | `/dashboard`   | Tableau de bord (progression, statistiques, rappels)                                    |
 | `/reports`     | Liste des rapports (filtres période, recherche, pagination)                             |
 | `/reports/new` | Création d'un rapport journalier (modèles enregistrés)                                  |
-| `/reports/:id` | Édition d'un rapport, pièces jointes et export PDF                                      |
+| `/reports/:id` | Édition d'un rapport, ajout de pièces jointes après enregistrement et export PDF       |
 | `/weekly`      | Rapports hebdomadaires et génération du PDF de la semaine                               |
 | `/calendar`    | Calendrier mensuel des journées renseignées                                             |
 | `/dossier`     | Dossier de stage : documents, jalons, relevé mensuel et exports                         |
+| `/config`      | Configuration : projets suivis, chapitres dynamiques et signatures électroniques       |
 | `/appearance`  | Apparence des PDF : styles, couleurs, police, mise en page, options et aperçu en direct |
 | `/settings`    | Profil, logos, rappels, export et restauration de sauvegarde JSON                       |
 
@@ -442,16 +483,27 @@ pas de détail interne.
 | -------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `GET`    | `/api/health`                               | État de l'API et de la base (`status`, `database`, `timestamp`)                                      |
 | `GET`    | `/api/profile`                              | Profil du stagiaire (créé vide au premier démarrage)                                                 |
-| `POST`   | `/api/profile`                              | Crée ou met à jour le profil (établissement, formation, tuteurs, heures, télétravail, `pdfSettings`) |
+| `POST`   | `/api/profile`                              | Met à jour partiellement le profil (identité, stage, `pdfSettings`, `reportConfig`, informations de signature) |
 | `GET`    | `/api/profile/logo/:kind`                   | Logo `school` ou `company` (`image/png` ou `image/jpeg`, `404` si absent)                            |
 | `POST`   | `/api/profile/logo/:kind`                   | Ajoute ou remplace un logo (`multipart`, champ `file`, PNG/JPEG 2 Mo max, `415`/`413`)               |
 | `DELETE` | `/api/profile/logo/:kind`                   | Supprime un logo (base + fichier)                                                                    |
-| `GET`    | `/api/reports`                              | Liste triée par date décroissante — filtres optionnels `?from=&to=&status=&q=`                       |
-| `POST`   | `/api/reports`                              | Crée un rapport — `reportDate` obligatoire (`YYYY-MM-DD`), `409` si la date existe déjà              |
+| `GET`    | `/api/profile/signature`                    | Image de signature électronique du stagiaire (`404` si absente, `nosniff`)                            |
+| `POST`   | `/api/profile/signature`                    | Ajoute ou remplace la signature du stagiaire (`multipart`, champ `file`, PNG/JPEG 2 Mo max)           |
+| `DELETE` | `/api/profile/signature`                    | Supprime la signature du stagiaire (base + fichier)                                                   |
+| `GET`    | `/api/profile/supervisor-signature`         | Image de signature électronique du maître de stage (`404` si absente, `nosniff`)                       |
+| `POST`   | `/api/profile/supervisor-signature`         | Ajoute ou remplace la signature du maître de stage (`multipart`, champ `file`, PNG/JPEG 2 Mo max)      |
+| `DELETE` | `/api/profile/supervisor-signature`         | Supprime la signature du maître de stage (base + fichier)                                              |
+| `GET`    | `/api/projects`                             | Liste des projets triés par nom (archivés inclus)                                                    |
+| `POST`   | `/api/projects`                             | Crée un projet (`name` unique sans casse, `code`, `description`, `color`, `archived`) — `409` doublon |
+| `GET`    | `/api/projects/:id`                         | Détail d'un projet (`404` si introuvable)                                                            |
+| `PUT`    | `/api/projects/:id`                         | Met à jour un projet (`409` si le nom existe déjà)                                                    |
+| `DELETE` | `/api/projects/:id`                         | Supprime un projet — les rapports liés sont conservés et repassent sans projet                       |
+| `GET`    | `/api/reports`                              | Liste triée par date décroissante — filtres optionnels `?from=&to=&status=&q=&projectId=`            |
+| `POST`   | `/api/reports`                              | Crée un rapport — `reportDate` obligatoire, `409` si date + projet déjà pris (`data.reportId`)        |
 | `GET`    | `/api/reports/:id`                          | Détail d'un rapport (`404` si introuvable)                                                           |
-| `PUT`    | `/api/reports/:id`                          | Met à jour un rapport — vérifie l'unicité de la date (`409`)                                         |
+| `PUT`    | `/api/reports/:id`                          | Met à jour un rapport — vérifie l'unicité date + projet (`409` avec `data.reportId`)                 |
 | `DELETE` | `/api/reports/:id`                          | Supprime le rapport, ses pièces jointes (base + fichiers)                                            |
-| `GET`    | `/api/reports/by-date/:date`                | Rapport correspondant à une date (`400` si format invalide)                                          |
+| `GET`    | `/api/reports/by-date/:date?projectId=`     | Rapport correspondant à une date, éventuellement filtré par projet (`400` si format invalide)        |
 | `GET`    | `/api/reports/:id/attachments`              | Liste des pièces jointes d'un rapport                                                                |
 | `POST`   | `/api/reports/:id/attachments`              | Ajoute une pièce jointe (`multipart/form-data`, champ `file`) — `415` type refusé, `413` trop lourd  |
 | `GET`    | `/api/attachments/:id/download`             | Télécharge le fichier original                                                                       |
@@ -477,14 +529,14 @@ pas de détail interne.
 | `DELETE` | `/api/stage/days/:date`                     | Supprime une journée particulière                                                                    |
 | `GET`    | `/api/stage/timesheet?month=AAAA-MM`        | Relevé mensuel calculé (jours ouvrés, statuts, heures, totaux)                                       |
 | `GET`    | `/api/pdf/daily/:id`                        | PDF du rapport journalier (`?preview=true` pour l'affichage inline)                                  |
-| `GET`    | `/api/pdf/weekly?from=&to=&weekNo=`         | PDF hebdomadaire — `from` et `to` obligatoires, `weekNo` optionnel                                   |
+| `GET`    | `/api/pdf/weekly?from=&to=&weekNo=&projectId=` | PDF hebdomadaire — `from` et `to` obligatoires, `weekNo` et `projectId` optionnels               |
 | `GET`    | `/api/pdf/timesheet?month=AAAA-MM`          | Relevé mensuel d'heures PDF (`?preview=true`) — page de garde, tableau, totaux et visas              |
 | `GET`    | `/api/pdf/synthesis?from=&to=`              | Bilan de stage PDF (`?preview=true`), période optionnelle                                            |
-| `GET`    | `/api/export/markdown?from=&to=&status=&q=` | Journal de stage Markdown (mêmes filtres que les rapports)                                           |
-| `GET`    | `/api/export/csv?from=&to=&status=&q=`      | Rapports journaliers CSV (UTF-8 BOM, `;`, compatible Excel)                                          |
-| `GET`    | `/api/export/zip?from=&to=&status=&q=`      | Archive ZIP complète (sauvegarde, PDF, pièces jointes, relevés, bilan, MD/CSV)                       |
-| `GET`    | `/api/backup`                               | Export JSON v3 (profil, logos, rapports, pièces jointes base64, modèles, dossier de stage)           |
-| `POST`   | `/api/backup/restore`                       | Restaure une sauvegarde (v1/v2/v3) de façon transactionnelle (corps max 100 Mo, `413` au-delà)       |
+| `GET`    | `/api/export/markdown?from=&to=&status=&q=&projectId=` | Journal Markdown dynamique (chapitres, projet, signature, mêmes filtres que les rapports)  |
+| `GET`    | `/api/export/csv?from=&to=&status=&q=&projectId=` | Rapports CSV dynamiques (UTF-8 BOM, `;`, chapitres, projet et signature)                      |
+| `GET`    | `/api/export/zip?from=&to=&status=&q=&projectId=` | Archive ZIP complète (sauvegarde, PDF, pièces jointes, relevés, bilan, MD/CSV)                |
+| `GET`    | `/api/backup`                               | Export JSON v5 (profil, projets, 2 signatures, logos, rapports, PJ base64, modèles, stage)              |
+| `POST`   | `/api/backup/restore`                       | Restaure une sauvegarde (v1 à v5) de façon transactionnelle (corps max 100 Mo, `413` au-delà)           |
 
 > **Sécurité des fichiers** : seules les extensions usuelles sont acceptées (images sans
 > SVG, PDF, bureautique, texte, CSV/JSON/MD, ZIP). Les fichiers HTML/JS/SVG sont refusés
@@ -493,8 +545,21 @@ pas de détail interne.
 > stockés dans `uploads/logos/`.
 >
 > **Statuts des rapports** : `brouillon` (valeur par défaut), `termine`, `archive`.
-> Un seul rapport peut exister par date : les doublons renvoient `409` avec l'identifiant
-> du rapport existant dans `data.reportId`.
+> Un seul rapport peut exister pour une date et un projet donnés (ou pour une date sans
+> projet) : les doublons renvoient `409` avec l'identifiant du rapport existant dans
+> `data.reportId`. Plusieurs rapports le même jour restent donc possibles pour des projets
+> distincts.
+>
+> **Champs personnalisés et signatures** : les champs `custom_*` (types `text`, `textarea`,
+> `list`) sont validés et stockés dans `reports.customFields` ; la configuration des
+> chapitres est stockée dans `profiles.reportConfig`. Les signatures électroniques du
+> stagiaire et du maître de stage sont optionnelles par rapport
+> (`includeSignature`, `signerName`, `signerRole`, `signatureDate` et
+> `includeSupervisorSignature`, `supervisorSignerName`, `supervisorSignerRole`,
+> `supervisorSignatureDate`), avec repli sur le profil et la date du rapport. La mention
+> « Document généré avec rapMake. » figure sur chaque page des PDF, sans date de
+> génération.
+>
 
 ### Exemples
 
@@ -524,6 +589,15 @@ curl -OJ "http://localhost:3001/api/export/zip"
 # Envoyer un logo d'entreprise (PNG ou JPEG, 2 Mo max)
 curl -X POST http://localhost:3001/api/profile/logo/company \
   -F "file=@logo-entreprise.png"
+
+# Créer un projet et envoyer une signature électronique
+curl -X POST http://localhost:3001/api/projects \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Projet Alpha","code":"ALPHA","color":"#2563eb"}'
+curl -X POST http://localhost:3001/api/profile/signature \
+  -F "file=@signature.png"
+curl -X POST http://localhost:3001/api/profile/supervisor-signature \
+  -F "file=@signature-maitre-de-stage.png"
 
 # Exporter puis restaurer une sauvegarde
 curl -o sauvegarde.json http://localhost:3001/api/backup
@@ -641,17 +715,19 @@ Les tests sont répartis entre le front (environnement `jsdom`) et le serveur
 
 | Suite                                 | Couverture                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src/test/app-routing.test.tsx`       | Routage : `/`, `/dossier` et `/appearance` correspondent à des pages valides                                       |
+| `src/test/app-routing.test.tsx`       | Routage : `/`, `/dossier`, `/config` et `/appearance` correspondent à des pages valides                              |
 | `src/components/ThemeToggle.test.tsx` | Bascule clair/sombre, persistance `localStorage`                                                                   |
+| `src/components/Modal.test.tsx`       | Modales maison : portail, Échap, clic sur le voile, état occupé asynchrone                                         |
+| `src/lib/reportConfig.test.ts`        | Chapitres par défaut, résolution, complétion et normalisation des chapitres dynamiques                             |
 | `src/lib/stage.test.ts`               | Heures, progression, synthèse des documents et jalons, échéances dépassées                                         |
-| `server/validation.test.ts`           | Schémas Zod (dates, rapports, profil étendu, préférences PDF, stage, sauvegarde v3) et helpers HTTP                |
+| `server/validation.test.ts`           | Schémas Zod (dates, rapports, projets, chapitres, double signature, profil, sauvegarde v5) et helpers HTTP           |
 | `server/storage/fileStorage.test.ts`  | Allowlist extensions/MIME, logos PNG/JPEG, taille, anti-traversée, unicité des noms                                |
 | `server/utils/stage.test.ts`          | Relevé mensuel : rapports, télétravail, absences, jours hors mois, totaux                                          |
 | `server/utils/zip.test.ts`            | Archive ZIP : en-têtes, noms UTF-8, dédoublonnage, stockage brut/deflate                                           |
-| `server/utils/exporters.test.ts`      | Journal Markdown et CSV (BOM, séparateur `;`, échappement)                                                         |
-| `server/utils/pdfGenerator*.test.ts`  | PDF journalier/hebdo/relevé/bilan, page de garde, sommaire, visas, logos, styles (dont IFNTI), options d'affichage |
+| `server/utils/exporters.test.ts`      | Journal Markdown et CSV dynamiques (chapitres, projet, deux signatures, BOM, séparateur `;`, échappement)          |
+| `server/utils/pdfGenerator*.test.ts`  | PDF journalier/hebdo/relevé/bilan, chapitres dynamiques, projet, signatures, aperçu d'image et document joint        |
 | `server/utils/pdfTheme.test.ts`       | Valeurs par défaut, modèle IFNTI, normalisation, couleurs hexadécimales, contraste et palettes                     |
-| `server/services.integration.test.ts` | Services PostgreSQL : profil, préférences PDF, logos, rapports, modèles, PJ, stage, exports, sauvegarde v3         |
+| `server/services.integration.test.ts` | Services PostgreSQL : profil, projets, double signature, chapitres, rapports multi-projets, exports, sauvegarde/restauration v5 |
 
 La suite d'intégration (`services.integration.test.ts`) est **ignorée par défaut** pour
 que `npm test` fonctionne sans base. Pour l'exécuter, créez une base dédiée et définissez
@@ -677,7 +753,10 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/rapmaker_test np
 | Port `5433` déjà utilisé                                     | Un autre PostgreSQL écoute sur ce port   | Modifiez le mapping dans `docker-compose.yml` **et** `DATABASE_URL` en conséquence                                |
 | Port `8080` ou `3001` déjà utilisé                           | Processus précédent encore actif         | Arrêtez-le, ou lancez `npm run dev:api` et `npm run dev:app` séparément                                           |
 | `Can't find meta/_journal.json file`                         | Métadonnées de migration manquantes      | Mettez à jour le dépôt puis `npm ci` ; sinon `npm run db:push`                                                    |
-| `409 — Un rapport existe déjà pour cette date`               | Un rapport existe déjà pour ce jour      | Ouvrez le rapport existant (`data.reportId`) ou choisissez une autre date                                         |
+| `409 — Un rapport existe déjà pour cette date`               | Date + projet déjà associés              | Ouvrez le rapport existant (`data.reportId`), changez de projet ou de date                                         |
+| `409 — Un projet porte déjà ce nom`                          | Nom de projet déjà utilisé               | Choisissez un autre nom (la comparaison ignore la casse)                                                          |
+| `Signature trop volumineuse` / `Format de signature non autorisé` | Signature invalide                  | Utilisez une image PNG ou JPEG de 2 Mo maximum                                                                     |
+| `Le nombre maximal de chapitres est atteint` (ou erreur de validation des chapitres) | Plus de 40 chapitres ou libellé manquant | Réduisez le nombre de chapitres et renseignez chaque titre (80 caractères maximum)                          |
 | `400 — Données invalides — reportDate : Date obligatoire…`   | Date absente ou invalide                 | Fournissez `reportDate` au format `YYYY-MM-DD` valide                                                             |
 | `400 — Identifiant invalide`                                 | UUID de route mal formé                  | Utilisez l'identifiant renvoyé par l'API                                                                          |
 | `415 — Type de fichier non autorisé`                         | Extension/MIME hors allowlist            | Utilisez une image (sans SVG), un PDF, un document bureautique, un texte ou un ZIP                                |

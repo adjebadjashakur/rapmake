@@ -33,7 +33,7 @@ describe("aperçu PDF en direct", () => {
       encodeURIComponent(profile.updatedAt),
     );
     expect(
-      screen.getByText(".."),
+      screen.getByText("Document généré avec rapMake."),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Garde" })).toHaveAttribute(
       "aria-selected",

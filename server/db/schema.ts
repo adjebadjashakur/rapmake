@@ -10,8 +10,9 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import type { PdfSettings } from "../utils/pdfTheme";
+import type { ReportConfig } from "../utils/reportConfig";
 
 export const profiles = pgTable("profiles", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -35,7 +36,20 @@ export const profiles = pgTable("profiles", {
   remotePolicy: text("remote_policy"),
   companyLogo: varchar("company_logo", { length: 500 }),
   schoolLogo: varchar("school_logo", { length: 500 }),
+  signatureName: varchar("signature_name", { length: 120 }),
+  signatureRole: varchar("signature_role", { length: 120 }),
+  signatureImage: varchar("signature_image", { length: 500 }),
+  supervisorSignatureName: varchar("supervisor_signature_name", {
+    length: 120,
+  }),
+  supervisorSignatureRole: varchar("supervisor_signature_role", {
+    length: 120,
+  }),
+  supervisorSignatureImage: varchar("supervisor_signature_image", {
+    length: 500,
+  }),
   pdfSettings: jsonb("pdf_settings").$type<PdfSettings>(),
+  reportConfig: jsonb("report_config").$type<ReportConfig>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -44,11 +58,31 @@ export const profiles = pgTable("profiles", {
     .notNull(),
 });
 
+export const projects = pgTable("projects", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 150 }).notNull(),
+  code: varchar("code", { length: 30 }),
+  description: text("description"),
+  color: varchar("color", { length: 7 }).default("#2563eb").notNull(),
+  archived: boolean("archived").default(false).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export type ReportCustomFields = Record<string, string | string[]>;
+
 export const reports = pgTable(
   "reports",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     reportDate: varchar("report_date", { length: 10 }).notNull(),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
     startTime: varchar("start_time", { length: 5 }),
     endTime: varchar("end_time", { length: 5 }),
     keyUpdate: text("key_update"),
@@ -61,6 +95,22 @@ export const reports = pgTable(
     needsHelp: boolean("needs_help").default(false).notNull(),
     helpDetails: text("help_details"),
     comments: text("comments"),
+    customFields: jsonb("custom_fields")
+      .$type<ReportCustomFields>()
+      .default({})
+      .notNull(),
+    includeSignature: boolean("include_signature").default(false).notNull(),
+    signerName: varchar("signer_name", { length: 120 }),
+    signerRole: varchar("signer_role", { length: 120 }),
+    signatureDate: varchar("signature_date", { length: 10 }),
+    includeSupervisorSignature: boolean("include_supervisor_signature")
+      .default(false)
+      .notNull(),
+    supervisorSignerName: varchar("supervisor_signer_name", { length: 120 }),
+    supervisorSignerRole: varchar("supervisor_signer_role", { length: 120 }),
+    supervisorSignatureDate: varchar("supervisor_signature_date", {
+      length: 10,
+    }),
     status: varchar("status", { length: 20 }).default("brouillon").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -70,7 +120,13 @@ export const reports = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex("reports_date_unique").on(table.reportDate),
+    uniqueIndex("reports_date_project_unique")
+      .on(table.reportDate, table.projectId)
+      .where(sql`${table.projectId} is not null`),
+    uniqueIndex("reports_date_unassigned_unique")
+      .on(table.reportDate)
+      .where(sql`${table.projectId} is null`),
+    index("reports_project_idx").on(table.projectId),
     index("reports_status_idx").on(table.status),
   ],
 );
@@ -168,12 +224,18 @@ export const stageDays = pgTable(
   (table) => [uniqueIndex("stage_days_date_unique").on(table.dayDate)],
 );
 
-export const profilesRelations = relations(profiles, ({ many }) => ({
-  // Single profile for now
+export const profilesRelations = relations(profiles, () => ({}));
+
+export const projectsRelations = relations(projects, ({ many }) => ({
+  reports: many(reports),
 }));
 
-export const reportsRelations = relations(reports, ({ many }) => ({
+export const reportsRelations = relations(reports, ({ many, one }) => ({
   attachments: many(attachments),
+  project: one(projects, {
+    fields: [reports.projectId],
+    references: [projects.id],
+  }),
 }));
 
 export const attachmentsRelations = relations(attachments, ({ one }) => ({
@@ -185,6 +247,8 @@ export const attachmentsRelations = relations(attachments, ({ one }) => ({
 
 export type Profile = typeof profiles.$inferSelect;
 export type NewProfile = typeof profiles.$inferInsert;
+export type Project = typeof projects.$inferSelect;
+export type NewProject = typeof projects.$inferInsert;
 export type Report = typeof reports.$inferSelect;
 export type NewReport = typeof reports.$inferInsert;
 export type Attachment = typeof attachments.$inferSelect;

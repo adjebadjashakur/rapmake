@@ -29,6 +29,20 @@
       "when": 1797907956041,
       "tag": "0003_pdf_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798004356041,
+      "tag": "0004_projects_config_signature",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798004356042,
+      "tag": "0005_dual_signatures",
+      "breakpoints": true
     }
   ]
 }

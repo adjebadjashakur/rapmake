@@ -61,7 +61,7 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     await client
       .getPool()
       .query(
-        "TRUNCATE TABLE attachments, reports, report_templates, profiles, stage_documents, stage_milestones, stage_days CASCADE",
+        "TRUNCATE TABLE attachments, reports, report_templates, profiles, stage_documents, stage_milestones, stage_days, projects CASCADE",
       );
   });
 
@@ -213,7 +213,7 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     expect(storage.getFileBuffer(attachment.filePath)).toBeNull();
   });
 
-  it("exporte et restaure une sauvegarde complète (v3)", async () => {
+  it("exporte et restaure une sauvegarde complète (v5)", async () => {
     const savedProfile = await services.saveProfile({
       firstName: "Grace",
       lastName: "Hopper",
@@ -224,6 +224,20 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       weeklyHours: 35,
       targetHours: 490,
       remotePolicy: "Télétravail possible 1 jour par semaine",
+      signatureName: "Grace Hopper",
+      signatureRole: "Amirale",
+      supervisorSignatureName: "Charles Babbage",
+      supervisorSignatureRole: "Directeur technique",
+      reportConfig: {
+        chapters: [
+          {
+            id: "custom_stack",
+            label: "Stack du projet",
+            type: "list",
+            enabled: true,
+          },
+        ],
+      },
       pdfSettings: {
         style: "moderne",
         accentColor: "#047857",
@@ -256,7 +270,51 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       mimeType: "image/png",
       size: PNG_1X1.length,
     });
-    const report = await services.createReport(sampleReport());
+    const profileWithSignature = await services.uploadProfileSignature({
+      buffer: PNG_1X1,
+      originalName: "signature.png",
+      mimeType: "image/png",
+      size: PNG_1X1.length,
+    });
+    const oldSignaturePath = profileWithSignature.signatureImage;
+    expect(oldSignaturePath).toBeTruthy();
+    const profileWithSupervisorSignature =
+      await services.uploadProfileSignature(
+        {
+          buffer: PNG_1X1,
+          originalName: "signature-maitre.png",
+          mimeType: "image/png",
+          size: PNG_1X1.length,
+        },
+        "supervisor",
+      );
+    const oldSupervisorSignaturePath =
+      profileWithSupervisorSignature.supervisorSignatureImage;
+    expect(oldSupervisorSignaturePath).toBeTruthy();
+
+    const project = await services.createProject({
+      name: "Projet Alpha",
+      code: "ALPHA",
+      description: "Refonte du portail",
+      color: "#2563eb",
+      archived: false,
+    });
+    const report = await services.createReport(
+      sampleReport({
+        projectId: project.id,
+        customFields: {
+          custom_stack: ["React", "Vitest"],
+        },
+        includeSignature: true,
+        signerName: "Ada Lovelace",
+        signerRole: "Ingénieure",
+        signatureDate: "2026-03-02",
+        includeSupervisorSignature: true,
+        supervisorSignerName: "Charles Babbage",
+        supervisorSignerRole: "Directeur technique",
+        supervisorSignatureDate: "2026-03-03",
+      }),
+    );
     await services.createReport(
       sampleReport({ reportDate: "2026-03-03", status: "brouillon" }),
     );
@@ -297,9 +355,8 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       kind: "conge",
       note: "Congé posé",
     });
-
     const backup = await services.createBackup();
-    expect(backup.formatVersion).toBe(3);
+    expect(backup.formatVersion).toBe(5);
     expect(backup.profile?.pdfSettings).toMatchObject({
       style: "moderne",
       accentColor: "#047857",
@@ -308,6 +365,35 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       showLogos: false,
       showFooter: false,
       showContact: false,
+    });
+    expect(backup.profile?.reportConfig).toMatchObject({
+      chapters: [
+        {
+          id: "custom_stack",
+          label: "Stack du projet",
+          type: "list",
+          enabled: true,
+        },
+      ],
+    });
+    expect(backup.projects).toEqual([
+      expect.objectContaining({
+        id: project.id,
+        name: "Projet Alpha",
+        code: "ALPHA",
+        description: "Refonte du portail",
+        color: "#2563eb",
+        archived: false,
+      }),
+    ]);
+    expect(backup.signature?.contentBase64).toBe(PNG_1X1.toString("base64"));
+    expect(backup.supervisorSignature?.contentBase64).toBe(
+      PNG_1X1.toString("base64"),
+    );
+    expect(backup.profile).toMatchObject({
+      signatureName: "Grace Hopper",
+      supervisorSignatureName: "Charles Babbage",
+      supervisorSignatureRole: "Directeur technique",
     });
     expect(backup.templates).toHaveLength(1);
     expect(backup.reports).toHaveLength(2);
@@ -333,6 +419,18 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     });
     const backedUpReport = backup.reports.find((item) => item.id === report.id);
     expect(backedUpReport?.attachments[0]?.id).toBe(attachment.id);
+    expect(backedUpReport).toMatchObject({
+      projectId: project.id,
+      customFields: { custom_stack: ["React", "Vitest"] },
+      includeSignature: true,
+      signerName: "Ada Lovelace",
+      signerRole: "Ingénieure",
+      signatureDate: "2026-03-02",
+      includeSupervisorSignature: true,
+      supervisorSignerName: "Charles Babbage",
+      supervisorSignerRole: "Directeur technique",
+      supervisorSignatureDate: "2026-03-03",
+    });
 
     // Le JSON exporté doit être accepté tel quel par le schéma de restauration.
     const payload = backupRestoreSchema.parse(
@@ -354,16 +452,24 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       tasks: [],
       technologies: [],
     });
+    const extraProject = await services.createProject({
+      name: "Projet à supprimer",
+      color: "#000000",
+      archived: false,
+    });
     const oldLogoPath = companyLogo.companyLogo;
     expect(oldLogoPath).toBeTruthy();
 
     const result = await services.restoreBackup(payload);
     expect(result).toEqual({
       profileRestored: 1,
+      projectsRestored: 1,
       reportsRestored: 2,
       attachmentsRestored: 1,
       templatesRestored: 1,
       logosRestored: 2,
+      signatureRestored: 1,
+      supervisorSignatureRestored: 1,
       stageDocumentsRestored: 1,
       stageMilestonesRestored: 1,
       stageDaysRestored: 1,
@@ -384,17 +490,75 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     });
     expect(restoredProfile?.companyLogo).toBeTruthy();
     expect(restoredProfile?.companyLogo).not.toBe(oldLogoPath);
+    expect(restoredProfile?.signatureName).toBe("Grace Hopper");
+    expect(restoredProfile?.signatureRole).toBe("Amirale");
+    expect(restoredProfile?.supervisorSignatureName).toBe("Charles Babbage");
+    expect(restoredProfile?.supervisorSignatureRole).toBe(
+      "Directeur technique",
+    );
+    expect(restoredProfile?.reportConfig?.chapters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "custom_stack",
+          label: "Stack du projet",
+          type: "list",
+          enabled: true,
+        }),
+      ]),
+    );
+    expect(restoredProfile?.signatureImage).toBeTruthy();
+    expect(restoredProfile?.signatureImage).not.toBe(oldSignaturePath);
+    expect(restoredProfile?.supervisorSignatureImage).toBeTruthy();
+    expect(restoredProfile?.supervisorSignatureImage).not.toBe(
+      oldSupervisorSignaturePath,
+    );
     expect(storage.getFileBuffer(oldLogoPath ?? "")).toBeNull();
+    expect(storage.getFileBuffer(oldSignaturePath ?? "")).toBeNull();
+    expect(storage.getFileBuffer(oldSupervisorSignaturePath ?? "")).toBeNull();
     expect(storage.getFileBuffer(extraAttachment.filePath)).toBeNull();
+    const restoredSignature = await services.getProfileSignature();
+    expect(restoredSignature?.fileType).toBe("image/png");
+    expect(restoredSignature?.buffer.equals(PNG_1X1)).toBe(true);
+    const restoredSupervisorSignature =
+      await services.getProfileSignature("supervisor");
+    expect(restoredSupervisorSignature?.fileType).toBe("image/png");
+    expect(restoredSupervisorSignature?.buffer.equals(PNG_1X1)).toBe(true);
     const restoredSchoolLogo = await services.getProfileLogo("school");
     expect(restoredSchoolLogo?.fileType).toBe("image/png");
     expect(restoredSchoolLogo?.buffer.equals(PNG_1X1)).toBe(true);
 
+    const restoredProjects = await services.getProjects();
+    expect(restoredProjects).toHaveLength(1);
+    expect(restoredProjects[0]).toMatchObject({
+      id: project.id,
+      name: "Projet Alpha",
+      code: "ALPHA",
+      description: "Refonte du portail",
+      color: "#2563eb",
+      archived: false,
+    });
+    expect(restoredProjects.some((item) => item.id === extraProject.id)).toBe(
+      false,
+    );
     const restoredReports = await services.getReports();
     expect(restoredReports.map((item) => item.reportDate)).toEqual([
       "2026-03-03",
       "2026-03-02",
     ]);
+    expect(restoredReports.find((item) => item.id === report.id)).toMatchObject(
+      {
+        projectId: project.id,
+        customFields: { custom_stack: ["React", "Vitest"] },
+        includeSignature: true,
+        signerName: "Ada Lovelace",
+        signerRole: "Ingénieure",
+        signatureDate: "2026-03-02",
+        includeSupervisorSignature: true,
+        supervisorSignerName: "Charles Babbage",
+        supervisorSignerRole: "Directeur technique",
+        supervisorSignatureDate: "2026-03-03",
+      },
+    );
     const restoredTemplates = await services.getReportTemplates();
     expect(restoredTemplates.map((item) => item.name)).toEqual([
       "Modèle sauvegardé",
@@ -420,6 +584,283 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
       dayDate: "2026-03-06",
       kind: "conge",
     });
+  });
+
+  it("gère les projets, l'unicité des noms et la suppression", async () => {
+    const alpha = await services.createProject({
+      name: "Projet Alpha",
+      code: "ALPHA",
+      description: "Portail client",
+      color: "#2563eb",
+      archived: false,
+    });
+    expect(alpha).toMatchObject({
+      name: "Projet Alpha",
+      code: "ALPHA",
+      description: "Portail client",
+      color: "#2563eb",
+      archived: false,
+    });
+    await expect(
+      services.createProject({
+        name: "  projet alpha ",
+        color: "#000000",
+        archived: false,
+      }),
+    ).rejects.toThrow(/porte déjà ce nom/);
+
+    const beta = await services.createProject({
+      name: "Projet Beta",
+      code: null,
+      description: null,
+      color: "#16a34a",
+      archived: false,
+    });
+    await expect(
+      services.updateProject(beta.id, { name: "PROJET ALPHA" }),
+    ).rejects.toThrow(/porte déjà ce nom/);
+    const archived = await services.updateProject(alpha.id, {
+      archived: true,
+      code: "P1",
+    });
+    expect(archived).toMatchObject({
+      id: alpha.id,
+      archived: true,
+      code: "P1",
+    });
+    const list = await services.getProjects();
+    expect(list.map((project) => project.id)).toEqual([beta.id, alpha.id]);
+
+    const report = await services.createReport(
+      sampleReport({ projectId: alpha.id }),
+    );
+    expect(report.projectId).toBe(alpha.id);
+    await expect(
+      services.createReport(
+        sampleReport({
+          reportDate: "2026-03-03",
+          projectId: "99999999-9999-4999-8999-999999999999",
+        }),
+      ),
+    ).rejects.toThrow(/Projet introuvable/);
+
+    expect(await services.deleteProject(alpha.id)).toBe(true);
+    expect(await services.deleteProject(alpha.id)).toBe(false);
+    expect(await services.getProject(alpha.id)).toBeNull();
+    expect((await services.getReport(report.id))?.projectId).toBeNull();
+  });
+
+  it("gère la signature électronique du profil", async () => {
+    await services.saveProfile({
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+    expect(await services.getProfileSignature()).toBeNull();
+
+    const first = await services.uploadProfileSignature({
+      buffer: PNG_1X1,
+      originalName: "signature.png",
+      mimeType: "image/png",
+      size: PNG_1X1.length,
+    });
+    const firstPath = first.signatureImage;
+    expect(firstPath).toBeTruthy();
+    const loaded = await services.getProfileSignature();
+    expect(loaded?.buffer.equals(PNG_1X1)).toBe(true);
+    expect(loaded?.fileType).toBe("image/png");
+
+    await expect(
+      services.uploadProfileSignature({
+        buffer: Buffer.from("<svg />"),
+        originalName: "signature.svg",
+        mimeType: "image/svg+xml",
+        size: 7,
+      }),
+    ).rejects.toThrow(/Format de signature non autorisé/);
+    await expect(
+      services.uploadProfileSignature({
+        buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+        originalName: "signature.png",
+        mimeType: "image/png",
+        size: 2 * 1024 * 1024 + 1,
+      }),
+    ).rejects.toThrow(/Signature trop volumineuse/);
+
+    const jpeg = Buffer.from("signature-jpeg");
+    const second = await services.uploadProfileSignature({
+      buffer: jpeg,
+      originalName: "signature.jpg",
+      mimeType: "image/jpeg",
+      size: jpeg.length,
+    });
+    expect(second.signatureImage).toBeTruthy();
+    expect(second.signatureImage).not.toBe(firstPath);
+    expect(storage.getFileBuffer(firstPath ?? "")).toBeNull();
+    const replaced = await services.getProfileSignature();
+    expect(replaced?.fileType).toBe("image/jpeg");
+    expect(replaced?.buffer.equals(jpeg)).toBe(true);
+
+    const cleared = await services.deleteProfileSignature();
+    expect(cleared?.signatureImage).toBeNull();
+    expect(storage.getFileBuffer(second.signatureImage ?? "")).toBeNull();
+    expect(await services.getProfileSignature()).toBeNull();
+
+    // La signature du maître de stage est stockée séparément.
+    expect(await services.getProfileSignature("supervisor")).toBeNull();
+    const supervisor = await services.uploadProfileSignature(
+      {
+        buffer: jpeg,
+        originalName: "signature-maitre.jpg",
+        mimeType: "image/jpeg",
+        size: jpeg.length,
+      },
+      "supervisor",
+    );
+    expect(supervisor.supervisorSignatureImage).toBeTruthy();
+    expect(supervisor.signatureImage).toBeNull();
+    expect(await services.getProfileSignature()).toBeNull();
+    const supervisorLoaded = await services.getProfileSignature("supervisor");
+    expect(supervisorLoaded?.fileType).toBe("image/jpeg");
+    expect(supervisorLoaded?.buffer.equals(jpeg)).toBe(true);
+
+    const internAgain = await services.uploadProfileSignature({
+      buffer: PNG_1X1,
+      originalName: "signature.png",
+      mimeType: "image/png",
+      size: PNG_1X1.length,
+    });
+    expect(internAgain.signatureImage).toBeTruthy();
+    expect(internAgain.supervisorSignatureImage).toBe(
+      supervisor.supervisorSignatureImage,
+    );
+
+    const supervisorCleared =
+      await services.deleteProfileSignature("supervisor");
+    expect(supervisorCleared?.supervisorSignatureImage).toBeNull();
+    expect(supervisorCleared?.signatureImage).toBe(internAgain.signatureImage);
+    expect(
+      storage.getFileBuffer(supervisor.supervisorSignatureImage ?? ""),
+    ).toBeNull();
+    expect(await services.getProfileSignature("supervisor")).toBeNull();
+    expect((await services.getProfileSignature())?.buffer.equals(PNG_1X1)).toBe(
+      true,
+    );
+  });
+
+  it("autorise plusieurs rapports le même jour pour des projets distincts", async () => {
+    const alpha = await services.createProject({
+      name: "Projet Alpha",
+      color: "#2563eb",
+      archived: false,
+    });
+    const beta = await services.createProject({
+      name: "Projet Beta",
+      color: "#16a34a",
+      archived: false,
+    });
+    const reportAlpha = await services.createReport(
+      sampleReport({
+        projectId: alpha.id,
+        customFields: { custom_note: "Note Alpha" },
+        includeSignature: true,
+        signerName: "Ada Lovelace",
+        signerRole: "Ingénieure",
+        signatureDate: "2026-03-02",
+      }),
+    );
+    const reportBeta = await services.createReport(
+      sampleReport({ projectId: beta.id }),
+    );
+    const general = await services.createReport(sampleReport());
+
+    let duplicateError: unknown = null;
+    try {
+      await services.createReport(sampleReport({ projectId: alpha.id }));
+    } catch (error) {
+      duplicateError = error;
+    }
+    expect(services.isUniqueViolation(duplicateError)).toBe(true);
+
+    expect(
+      await services.getReportByDate("2026-03-02", alpha.id),
+    ).toMatchObject({ id: reportAlpha.id, projectId: alpha.id });
+    expect(await services.getReportByDate("2026-03-02", beta.id)).toMatchObject(
+      { id: reportBeta.id, projectId: beta.id },
+    );
+    expect(await services.getReportByDate("2026-03-02")).toMatchObject({
+      id: general.id,
+      projectId: null,
+    });
+    expect(
+      (await services.getReports({ projectId: alpha.id })).map(
+        (report) => report.id,
+      ),
+    ).toEqual([reportAlpha.id]);
+
+    const updated = await services.updateReport(reportAlpha.id, {
+      customFields: { custom_note: "Note modifiée" },
+      includeSignature: false,
+      signerName: "Grace Hopper",
+      signerRole: "Amirale",
+      signatureDate: "2026-03-04",
+      includeSupervisorSignature: true,
+      supervisorSignerName: "Charles Babbage",
+      supervisorSignerRole: "Directeur technique",
+      supervisorSignatureDate: "2026-03-05",
+    });
+    expect(updated).toMatchObject({
+      customFields: { custom_note: "Note modifiée" },
+      includeSignature: false,
+      signerName: "Grace Hopper",
+      signerRole: "Amirale",
+      signatureDate: "2026-03-04",
+      includeSupervisorSignature: true,
+      supervisorSignerName: "Charles Babbage",
+      supervisorSignerRole: "Directeur technique",
+      supervisorSignatureDate: "2026-03-05",
+    });
+    const cleared = await services.updateReport(reportAlpha.id, {
+      includeSupervisorSignature: false,
+      supervisorSignerName: null,
+      supervisorSignerRole: null,
+      supervisorSignatureDate: null,
+    });
+    expect(cleared).toMatchObject({
+      includeSupervisorSignature: false,
+      supervisorSignerName: null,
+      supervisorSignerRole: null,
+      supervisorSignatureDate: null,
+    });
+  });
+
+  it("restaure deux rapports le même jour pour deux projets distincts", async () => {
+    const projectA = "11111111-1111-4111-8111-111111111111";
+    const projectB = "22222222-2222-4222-8222-222222222222";
+    const payload = backupRestoreSchema.parse({
+      application: "rapMake",
+      formatVersion: 4,
+      projects: [
+        { id: projectA, name: "Projet A", color: "#2563eb" },
+        { id: projectB, name: "Projet B", color: "#16a34a" },
+      ],
+      reports: [
+        { reportDate: "2026-03-02", projectId: projectA },
+        { reportDate: "2026-03-02", projectId: projectB },
+        { reportDate: "2026-03-02" },
+      ],
+    });
+    const result = await services.restoreBackup(payload);
+    expect(result.projectsRestored).toBe(2);
+    expect(result.reportsRestored).toBe(3);
+    const reports = await services.getReports();
+    expect(reports).toHaveLength(3);
+    expect(
+      await services.getReportByDate("2026-03-02", projectA),
+    ).not.toBeNull();
+    expect(
+      await services.getReportByDate("2026-03-02", projectB),
+    ).not.toBeNull();
+    expect(await services.getReportByDate("2026-03-02")).not.toBeNull();
   });
 
   it("refuse une sauvegarde incohérente sans modifier les données", async () => {
@@ -480,6 +921,46 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
     await expect(services.restoreBackup(duplicateDays)).rejects.toThrow(
       /plusieurs journées pour la même date/,
     );
+
+    const unknownProject = backupRestoreSchema.parse({
+      application: "rapMake",
+      formatVersion: 4,
+      reports: [
+        {
+          reportDate: "2026-03-10",
+          projectId: "99999999-9999-4999-8999-999999999999",
+        },
+      ],
+    });
+    await expect(services.restoreBackup(unknownProject)).rejects.toThrow(
+      /projet introuvable/,
+    );
+
+    const unsafeSignature = backupRestoreSchema.parse({
+      application: "rapMake",
+      formatVersion: 4,
+      signature: {
+        fileName: "signature.svg",
+        fileType: "image/svg+xml",
+        contentBase64: Buffer.from("<svg").toString("base64"),
+      },
+    });
+    await expect(services.restoreBackup(unsafeSignature)).rejects.toThrow(
+      /Format de signature non autorisé/,
+    );
+
+    const unsafeSupervisorSignature = backupRestoreSchema.parse({
+      application: "rapMake",
+      formatVersion: 5,
+      supervisorSignature: {
+        fileName: "signature-maitre.svg",
+        fileType: "image/svg+xml",
+        contentBase64: Buffer.from("<svg").toString("base64"),
+      },
+    });
+    await expect(
+      services.restoreBackup(unsafeSupervisorSignature),
+    ).rejects.toThrow(/Format de signature non autorisé/);
 
     const reports = await services.getReports();
     expect(reports).toHaveLength(1);
@@ -960,9 +1441,18 @@ describe.skipIf(!testDbUrl)("services (PostgreSQL)", () => {
 
     const backupJson = JSON.parse(
       entries.get("sauvegarde-rapMake.json")?.toString() ?? "{}",
-    ) as { formatVersion?: number; stageDocuments?: unknown[] };
-    expect(backupJson.formatVersion).toBe(3);
+    ) as {
+      formatVersion?: number;
+      stageDocuments?: unknown[];
+      projects?: unknown[];
+      signature?: { contentBase64?: string } | null;
+      supervisorSignature?: { contentBase64?: string } | null;
+    };
+    expect(backupJson.formatVersion).toBe(5);
     expect(backupJson.stageDocuments).toHaveLength(1);
+    expect(backupJson.projects).toEqual([]);
+    expect(backupJson.signature).toBeNull();
+    expect(backupJson.supervisorSignature).toBeNull();
 
     const dossierJson = JSON.parse(
       entries.get("dossier-de-stage.json")?.toString() ?? "{}",

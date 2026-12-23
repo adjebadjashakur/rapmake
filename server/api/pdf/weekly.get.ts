@@ -9,6 +9,7 @@ export default defineEventHandler(async (event) => {
     query.from,
     query.to,
     query.weekNo,
+    query.projectId,
   );
 
   setHeader(event, "Content-Type", "application/pdf");

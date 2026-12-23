@@ -73,6 +73,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader } from "@/components/Loader";
+import { ConfirmDialog } from "@/components/Modal";
 
 export const Route = createFileRoute("/_authenticated/dossier")({
   head: () => ({
@@ -119,6 +120,12 @@ function DossierPage() {
   const [documents, setDocuments] = useState<StageDocument[]>([]);
   const [milestones, setMilestones] = useState<StageMilestone[]>([]);
   const [loading, setLoading] = useState(true);
+  const [documentToDelete, setDocumentToDelete] =
+    useState<StageDocument | null>(null);
+  const [documentFileToRemove, setDocumentFileToRemove] =
+    useState<StageDocument | null>(null);
+  const [milestoneToDelete, setMilestoneToDelete] =
+    useState<StageMilestone | null>(null);
 
   const [month, setMonth] = useState(currentMonth());
   const [timesheet, setTimesheet] = useState<Timesheet | null>(null);
@@ -285,13 +292,14 @@ function DossierPage() {
     }
   }
 
-  async function deleteDocument(id: string) {
-    if (!window.confirm("Supprimer ce document et son fichier éventuel ?")) {
-      return;
-    }
+  async function deleteDocument() {
+    if (!documentToDelete) return;
     try {
-      await apiDeleteStageDocument(id);
-      setDocuments((previous) => previous.filter((doc) => doc.id !== id));
+      await apiDeleteStageDocument(documentToDelete.id);
+      setDocuments((previous) =>
+        previous.filter((doc) => doc.id !== documentToDelete.id),
+      );
+      setDocumentToDelete(null);
       toast.success("Document supprimé");
     } catch (error) {
       toast.error(message(error));
@@ -314,13 +322,16 @@ function DossierPage() {
     }
   }
 
-  async function removeDocumentFile(id: string) {
-    if (!window.confirm("Supprimer le fichier joint à ce document ?")) return;
+  async function removeDocumentFile() {
+    if (!documentFileToRemove) return;
     try {
-      const updated = await apiDeleteStageDocumentFile(id);
+      const updated = await apiDeleteStageDocumentFile(documentFileToRemove.id);
       setDocuments((previous) =>
-        previous.map((doc) => (doc.id === id ? updated : doc)),
+        previous.map((doc) =>
+          doc.id === documentFileToRemove.id ? updated : doc,
+        ),
       );
+      setDocumentFileToRemove(null);
       toast.success("Fichier supprimé");
     } catch (error) {
       toast.error(message(error));
@@ -406,11 +417,14 @@ function DossierPage() {
     await updateMilestone(id, { progress: Math.min(100, Math.max(0, value)) });
   }
 
-  async function deleteMilestone(id: string) {
-    if (!window.confirm("Supprimer ce jalon ?")) return;
+  async function deleteMilestone() {
+    if (!milestoneToDelete) return;
     try {
-      await apiDeleteStageMilestone(id);
-      setMilestones((previous) => previous.filter((item) => item.id !== id));
+      await apiDeleteStageMilestone(milestoneToDelete.id);
+      setMilestones((previous) =>
+        previous.filter((item) => item.id !== milestoneToDelete.id),
+      );
+      setMilestoneToDelete(null);
       toast.success("Jalon supprimé");
     } catch (error) {
       toast.error(message(error));
@@ -691,7 +705,7 @@ function DossierPage() {
                       variant="ghost"
                       size="icon"
                       aria-label={`Supprimer ${doc.name}`}
-                      onClick={() => void deleteDocument(doc.id)}
+                      onClick={() => setDocumentToDelete(doc)}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -776,7 +790,7 @@ function DossierPage() {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => void removeDocumentFile(doc.id)}
+                            onClick={() => setDocumentFileToRemove(doc)}
                           >
                             <Trash2 className="h-4 w-4" /> Fichier
                           </Button>
@@ -887,7 +901,7 @@ function DossierPage() {
                       variant="ghost"
                       size="icon"
                       aria-label={`Supprimer ${milestone.title}`}
-                      onClick={() => void deleteMilestone(milestone.id)}
+                      onClick={() => setMilestoneToDelete(milestone)}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -1201,6 +1215,47 @@ function DossierPage() {
           </Button>
         </div>
       </section>
+
+      <ConfirmDialog
+        open={!!documentToDelete}
+        title={
+          documentToDelete
+            ? `Supprimer le document « ${documentToDelete.name} » ?`
+            : "Supprimer ce document ?"
+        }
+        description={
+          documentToDelete?.filePath
+            ? "Le document et son fichier joint seront définitivement supprimés."
+            : "Ce document sera définitivement supprimé de votre dossier de stage."
+        }
+        confirmLabel="Supprimer le document"
+        onClose={() => setDocumentToDelete(null)}
+        onConfirm={deleteDocument}
+      />
+      <ConfirmDialog
+        open={!!documentFileToRemove}
+        title="Supprimer le fichier joint ?"
+        description={
+          documentFileToRemove
+            ? `Le fichier « ${documentFileToRemove.fileName ?? "joint"} » sera retiré du document « ${documentFileToRemove.name} ». Le document reste conservé.`
+            : undefined
+        }
+        confirmLabel="Supprimer le fichier"
+        onClose={() => setDocumentFileToRemove(null)}
+        onConfirm={removeDocumentFile}
+      />
+      <ConfirmDialog
+        open={!!milestoneToDelete}
+        title={
+          milestoneToDelete
+            ? `Supprimer le jalon « ${milestoneToDelete.title} » ?`
+            : "Supprimer ce jalon ?"
+        }
+        description="Le jalon et sa progression seront définitivement supprimés du dossier de stage."
+        confirmLabel="Supprimer le jalon"
+        onClose={() => setMilestoneToDelete(null)}
+        onConfirm={deleteMilestone}
+      />
     </div>
   );
 }

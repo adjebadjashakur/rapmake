@@ -1,6 +1,12 @@
 import { z } from "zod";
 
 import {
+  BUILTIN_REPORT_CHAPTER_ID_SET,
+  REPORT_CHAPTER_TYPES,
+  REPORT_CUSTOM_FIELD_ID_RE,
+  resolveReportConfig,
+} from "./utils/reportConfig";
+import {
   PDF_ALIGNMENTS,
   PDF_COVER_TONES,
   PDF_FONTS,
@@ -72,6 +78,13 @@ const optionalNullableDate = z
   .transform((value) => (value === "" ? null : value))
   .optional();
 
+const optionalNullableUuid = z
+  .union([uuidSchema, z.literal(""), z.null()], {
+    error: "Projet invalide",
+  })
+  .transform((value) => (value === "" ? null : value))
+  .optional();
+
 const optionalNullableInt = (
   label: string,
   min: number,
@@ -105,6 +118,96 @@ const stringListSchema = z
   )
   .max(100, "100 éléments maximum");
 
+/* ----------------------- Configuration des rapports --------------------- */
+
+export const reportChapterSchema = z
+  .object({
+    id: z
+      .string({ error: "Identifiant de chapitre invalide" })
+      .trim()
+      .min(1, "Identifiant de chapitre invalide")
+      .max(50, "Identifiant de chapitre invalide")
+      .refine(
+        (id) =>
+          BUILTIN_REPORT_CHAPTER_ID_SET.has(id) ||
+          REPORT_CUSTOM_FIELD_ID_RE.test(id),
+        "Identifiant de chapitre invalide",
+      ),
+    label: z
+      .string({ error: "Le titre du chapitre est obligatoire" })
+      .trim()
+      .min(1, "Le titre du chapitre est obligatoire")
+      .max(80, "Le titre du chapitre : 80 caractères maximum"),
+    type: z.enum(REPORT_CHAPTER_TYPES, {
+      error: "Type de chapitre invalide",
+    }),
+    enabled: z.boolean({ error: "Option d'affichage invalide" }).default(true),
+  })
+  .superRefine((chapter, ctx) => {
+    if (
+      REPORT_CUSTOM_FIELD_ID_RE.test(chapter.id) &&
+      chapter.type === "boolean"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["type"],
+        message: "Type de champ personnalisé invalide",
+      });
+    }
+    if (
+      BUILTIN_REPORT_CHAPTER_ID_SET.has(chapter.id) &&
+      chapter.type === "boolean" &&
+      chapter.id !== "needsHelp"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["type"],
+        message: "Type de chapitre invalide",
+      });
+    }
+  });
+
+export const reportConfigSchema = z
+  .object({
+    chapters: z
+      .array(reportChapterSchema, {
+        error: "Liste des chapitres invalide",
+      })
+      .min(1, "Au moins un chapitre est requis")
+      .max(40, "40 chapitres maximum")
+      .refine(
+        (chapters) =>
+          new Set(chapters.map((chapter) => chapter.id)).size ===
+          chapters.length,
+        "Identifiants de chapitres en double",
+      ),
+  })
+  .transform((value) => resolveReportConfig(value));
+
+const reportCustomFieldValueSchema = z.union(
+  [
+    z
+      .string({ error: "Texte attendu" })
+      .trim()
+      .max(20000, "Champ personnalisé : 20 000 caractères maximum"),
+    stringListSchema,
+  ],
+  { error: "Valeur de champ personnalisé invalide" },
+);
+
+export const reportCustomFieldsSchema = z
+  .record(
+    z
+      .string({ error: "Nom de champ personnalisé invalide" })
+      .regex(REPORT_CUSTOM_FIELD_ID_RE, "Nom de champ personnalisé invalide"),
+    reportCustomFieldValueSchema,
+    { error: "Champs personnalisés invalides" },
+  )
+  .refine(
+    (value) => Object.keys(value).length <= 30,
+    "30 champs personnalisés maximum",
+  );
+
 /* ------------------------------ Rapports ------------------------------- */
 
 const reportTextFields = {
@@ -115,27 +218,55 @@ const reportTextFields = {
   tomorrowPlan: optionalNullableText(10000, "Travail prévu"),
   helpDetails: optionalNullableText(10000, "Détails du besoin d'aide"),
   comments: optionalNullableText(10000, "Commentaires"),
+  signerName: optionalNullableText(120, "Nom du signataire"),
+  signerRole: optionalNullableText(120, "Fonction du signataire"),
+  signatureDate: optionalNullableDate,
+  supervisorSignerName: optionalNullableText(
+    120,
+    "Nom du signataire (maître de stage)",
+  ),
+  supervisorSignerRole: optionalNullableText(
+    120,
+    "Fonction du signataire (maître de stage)",
+  ),
+  supervisorSignatureDate: optionalNullableDate,
 };
 
 export const reportCreateSchema = z.object({
   reportDate: dateOnlySchema,
+  projectId: optionalNullableUuid,
   startTime: optionalTime,
   endTime: optionalTime,
   ...reportTextFields,
   tasks: stringListSchema.default([]),
   technologies: stringListSchema.default([]),
   needsHelp: z.boolean({ error: "Valeur booléenne attendue" }).default(false),
+  customFields: reportCustomFieldsSchema.default({}),
+  includeSignature: z
+    .boolean({ error: "Valeur booléenne attendue" })
+    .default(false),
+  includeSupervisorSignature: z
+    .boolean({ error: "Valeur booléenne attendue" })
+    .default(false),
   status: reportStatusSchema.default("brouillon"),
 });
 
 export const reportUpdateSchema = z.object({
   reportDate: dateOnlySchema.optional(),
+  projectId: optionalNullableUuid,
   startTime: optionalTime,
   endTime: optionalTime,
   ...reportTextFields,
   tasks: stringListSchema.optional(),
   technologies: stringListSchema.optional(),
   needsHelp: z.boolean({ error: "Valeur booléenne attendue" }).optional(),
+  customFields: reportCustomFieldsSchema.optional(),
+  includeSignature: z
+    .boolean({ error: "Valeur booléenne attendue" })
+    .optional(),
+  includeSupervisorSignature: z
+    .boolean({ error: "Valeur booléenne attendue" })
+    .optional(),
   status: reportStatusSchema.optional(),
 });
 
@@ -144,6 +275,7 @@ export const reportsQuerySchema = z
     from: dateOnlySchema.optional(),
     to: dateOnlySchema.optional(),
     status: reportStatusSchema.optional(),
+    projectId: uuidSchema.optional(),
     q: z
       .string({ error: "Recherche invalide" })
       .trim()
@@ -155,6 +287,10 @@ export const reportsQuerySchema = z
     path: ["from"],
   });
 
+export const reportByDateQuerySchema = z.object({
+  projectId: uuidSchema.optional(),
+});
+
 export const weeklyPdfQuerySchema = z
   .object({
     from: dateOnlySchema,
@@ -165,6 +301,7 @@ export const weeklyPdfQuerySchema = z
       .min(1, "Numéro de semaine invalide")
       .max(520, "Numéro de semaine invalide")
       .optional(),
+    projectId: uuidSchema.optional(),
   })
   .refine((query) => query.from <= query.to, {
     message: "La date de début doit précéder la date de fin",
@@ -288,7 +425,18 @@ const profileShape = {
   weeklyHours: optionalNullableInt("Durée hebdomadaire", 1, 80, " h"),
   targetHours: optionalNullableInt("Objectif d'heures", 1, 5000, " h"),
   remotePolicy: optionalNullableText(500, "Politique de télétravail"),
+  signatureName: optionalNullableText(120, "Nom du signataire"),
+  signatureRole: optionalNullableText(120, "Fonction du signataire"),
+  supervisorSignatureName: optionalNullableText(
+    120,
+    "Nom du signataire (maître de stage)",
+  ),
+  supervisorSignatureRole: optionalNullableText(
+    120,
+    "Fonction du signataire (maître de stage)",
+  ),
   pdfSettings: pdfSettingsSchema.nullish().optional(),
+  reportConfig: reportConfigSchema.nullish().optional(),
 };
 
 export const profileSchema = z
@@ -443,6 +591,39 @@ export const reportTemplateSchema = z.object({
   technologies: stringListSchema.default([]),
 });
 
+/* ------------------------------- Projets ------------------------------- */
+
+const projectColorSchema = z
+  .string({ error: "Couleur : texte attendu" })
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Couleur invalide (format #RRGGBB)")
+  .transform((value) => value.toLowerCase());
+
+export const projectCreateSchema = z.object({
+  name: z
+    .string({ error: "Le nom du projet est obligatoire" })
+    .trim()
+    .min(1, "Le nom du projet est obligatoire")
+    .max(150, "Le nom du projet : 150 caractères maximum"),
+  code: optionalNullableText(30, "Code"),
+  description: optionalNullableText(1000, "Description"),
+  color: projectColorSchema.default("#2563eb"),
+  archived: z.boolean({ error: "Valeur booléenne attendue" }).default(false),
+});
+
+export const projectUpdateSchema = z.object({
+  name: z
+    .string({ error: "Le nom du projet est obligatoire" })
+    .trim()
+    .min(1, "Le nom du projet est obligatoire")
+    .max(150, "Le nom du projet : 150 caractères maximum")
+    .optional(),
+  code: optionalNullableText(30, "Code"),
+  description: optionalNullableText(1000, "Description"),
+  color: projectColorSchema.optional(),
+  archived: z.boolean({ error: "Valeur booléenne attendue" }).optional(),
+});
+
 /* ------------------------------ Sauvegarde ------------------------------ */
 
 const backupAttachmentSchema = z.object({
@@ -477,6 +658,7 @@ const backupText = z.string({ error: "Texte attendu" }).nullable().optional();
 const backupReportSchema = z.object({
   id: z.string({ error: "Identifiant de rapport invalide" }).uuid().optional(),
   reportDate: dateOnlySchema,
+  projectId: optionalNullableUuid,
   startTime: z
     .string({ error: "Heure invalide" })
     .max(5, "Heure invalide")
@@ -505,6 +687,19 @@ const backupReportSchema = z.object({
   needsHelp: z.boolean({ error: "Valeur booléenne attendue" }).default(false),
   helpDetails: backupText,
   comments: backupText,
+  customFields: reportCustomFieldsSchema.default({}),
+  includeSignature: z
+    .boolean({ error: "Valeur booléenne attendue" })
+    .default(false),
+  signerName: backupText,
+  signerRole: backupText,
+  signatureDate: backupText,
+  includeSupervisorSignature: z
+    .boolean({ error: "Valeur booléenne attendue" })
+    .default(false),
+  supervisorSignerName: backupText,
+  supervisorSignerRole: backupText,
+  supervisorSignatureDate: backupText,
   status: reportStatusSchema.default("brouillon"),
   createdAt: z.string({ error: "Date de création invalide" }).optional(),
   updatedAt: z.string({ error: "Date de mise à jour invalide" }).optional(),
@@ -513,6 +708,21 @@ const backupReportSchema = z.object({
       error: "Liste de pièces jointes invalide",
     })
     .default([]),
+});
+
+const backupProjectSchema = z.object({
+  id: z.string({ error: "Identifiant de projet invalide" }).uuid().optional(),
+  name: z
+    .string({ error: "Le nom du projet est obligatoire" })
+    .trim()
+    .min(1, "Le nom du projet est obligatoire")
+    .max(150, "Le nom du projet : 150 caractères maximum"),
+  code: optionalNullableText(30, "Code"),
+  description: optionalNullableText(1000, "Description"),
+  color: projectColorSchema.default("#2563eb"),
+  archived: z.boolean({ error: "Valeur booléenne attendue" }).default(false),
+  createdAt: z.string({ error: "Date de création invalide" }).optional(),
+  updatedAt: z.string({ error: "Date de mise à jour invalide" }).optional(),
 });
 
 const backupProfileSchema = z.object({
@@ -612,9 +822,12 @@ export const backupRestoreSchema = z.object({
   application: z.literal("rapMake", {
     error: "Fichier de sauvegarde rapMake invalide",
   }),
-  formatVersion: z.union([z.literal(1), z.literal(2), z.literal(3)], {
-    error: "Version de sauvegarde non prise en charge",
-  }),
+  formatVersion: z.union(
+    [z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)],
+    {
+      error: "Version de sauvegarde non prise en charge",
+    },
+  ),
   exportedAt: z.string().optional(),
   profile: backupProfileSchema.nullable().optional(),
   logos: z
@@ -624,6 +837,12 @@ export const backupRestoreSchema = z.object({
     })
     .nullable()
     .optional(),
+  signature: backupLogoFileSchema.nullable().optional(),
+  supervisorSignature: backupLogoFileSchema.nullable().optional(),
+  projects: z
+    .array(backupProjectSchema, { error: "Liste de projets invalide" })
+    .max(500, "500 projets maximum")
+    .default([]),
   reports: z
     .array(backupReportSchema, { error: "Liste de rapports invalide" })
     .max(10000, "10 000 rapports maximum")
@@ -656,6 +875,9 @@ export type BackupRestorePayload = z.infer<typeof backupRestoreSchema>;
 export type ReportCreateInput = z.infer<typeof reportCreateSchema>;
 export type ReportUpdateInput = z.infer<typeof reportUpdateSchema>;
 export type ProfileInput = z.infer<typeof profileSchema>;
+export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
+export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;
+export type ReportConfigInput = z.infer<typeof reportConfigSchema>;
 export type ReportTemplateInput = z.infer<typeof reportTemplateSchema>;
 export type ReportsQuery = z.infer<typeof reportsQuerySchema>;
 export type WeeklyPdfQuery = z.infer<typeof weeklyPdfQuerySchema>;

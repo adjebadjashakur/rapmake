@@ -352,7 +352,6 @@ function CoverPage({
               {ctx.studentName}. Il est destiné exclusivement à l'établissement
               de formation et à l'entreprise d'accueil.
             </p>
-            <p className="mt-1 text-[6.5px] font-medium text-slate-500"> .. </p>
           </div>
         )}
         {!settings.showStageInfo && !settings.showConfidentiality && (
@@ -997,7 +996,11 @@ function ContentPage({
                 <div className="text-[5px] font-bold uppercase tracking-[0.1em] text-slate-500">
                   {label}
                 </div>
-                <div className="mt-2.5 border-t border-slate-300 pt-0.5 text-[5.5px] text-slate-400">
+                <div className="mt-2 flex items-center gap-1 text-[5px] text-slate-400">
+                  <span>Date</span>
+                  <span className="h-px flex-1 bg-slate-300" />
+                </div>
+                <div className="mt-1.5 border-t border-slate-300 pt-0.5 text-[5.5px] text-slate-400">
                   Signature
                 </div>
               </div>
@@ -1155,7 +1158,6 @@ function PreviewFooter({
   page: number;
   total: number;
 }) {
-  if (!settings.showFooter && !settings.showPageNumbers) return null;
   const custom = settings.footerText.trim();
   const left =
     custom ||
@@ -1164,24 +1166,29 @@ function PreviewFooter({
       : settings.showConfidentiality
         ? "Document confidentiel — rapMake"
         : "rapMake — Journal de stage");
+  const showLeft = settings.showFooter;
+  const showRight = settings.showPageNumbers;
   return (
     <div
       className="relative z-10 mt-auto flex h-[24px] shrink-0 items-center justify-between gap-2 px-4 text-[6px] text-slate-500"
       style={{
-        borderTop: settings.showFooter
-          ? `0.5px solid ${ctx.palette.line}`
-          : undefined,
+        borderTop: showLeft ? `0.5px solid ${ctx.palette.line}` : undefined,
       }}
     >
-      {settings.showFooter ? (
-        <span className="truncate">{left}</span>
+      {showLeft ? (
+        <span className="min-w-0 flex-1 truncate">{left}</span>
       ) : (
-        <span />
+        <span className="flex-1" />
       )}
-      {settings.showPageNumbers && (
-        <span className="whitespace-nowrap">
+      <span className="shrink-0 whitespace-nowrap text-center font-medium">
+        Document généré avec rapMake.
+      </span>
+      {showRight ? (
+        <span className="min-w-0 flex-1 whitespace-nowrap text-right">
           Page {page} / {total}
         </span>
+      ) : (
+        <span className="flex-1" />
       )}
     </div>
   );

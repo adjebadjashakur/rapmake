@@ -280,7 +280,7 @@ export const PDF_VISIBILITY_OPTIONS: {
     key: "showVisa",
     label: "Visas et signatures",
     description:
-      "Cases de signature pour le stagiaire, le maître de stage et le tuteur.",
+      "Cases de visa pour le stagiaire, le maître de stage et le tuteur ; les signatures électroniques incluses y sont apposées.",
   },
   {
     key: "showFooter",

@@ -9,11 +9,13 @@ export default defineEventHandler(async (event) => {
     from?: string;
     to?: string;
     status?: string;
+    projectId?: string;
     q?: string;
   } = {};
   if (query.from) filters.from = query.from;
   if (query.to) filters.to = query.to;
   if (query.status) filters.status = query.status;
+  if (query.projectId) filters.projectId = query.projectId;
   if (query.q) filters.q = query.q;
   return await getReports(filters);
 });

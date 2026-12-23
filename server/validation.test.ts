@@ -15,6 +15,10 @@ import {
   monthSchema,
   periodQuerySchema,
   profileSchema,
+  projectCreateSchema,
+  projectUpdateSchema,
+  reportByDateQuerySchema,
+  reportConfigSchema,
   reportCreateSchema,
   reportTemplateSchema,
   reportsQuerySchema,
@@ -27,6 +31,7 @@ import {
   stageMilestoneUpdateSchema,
   timesheetQuerySchema,
   uuidSchema,
+  weeklyPdfQuerySchema,
 } from "./validation";
 
 describe("validation des dates et identifiants", () => {
@@ -114,6 +119,245 @@ describe("schémas de rapports", () => {
       technologies: [],
     });
     expect(reportTemplateSchema.safeParse({ name: "  " }).success).toBe(false);
+  });
+});
+
+describe("projets, chapitres dynamiques et signature", () => {
+  const projectId = "3f2b8d4e-9c1a-4e7b-8d2f-1234567890ab";
+
+  it("normalise les projets et valide leurs champs", () => {
+    const project = projectCreateSchema.parse({
+      name: "  Projet Alpha  ",
+      code: "  ALPHA ",
+      description: "  Refonte du portail  ",
+      color: "#AABBCC",
+    });
+    expect(project).toEqual({
+      name: "Projet Alpha",
+      code: "ALPHA",
+      description: "Refonte du portail",
+      color: "#aabbcc",
+      archived: false,
+    });
+    expect(projectCreateSchema.parse({ name: "Projet Beta" })).toMatchObject({
+      name: "Projet Beta",
+      color: "#2563eb",
+      archived: false,
+    });
+    expect(projectCreateSchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(
+      projectCreateSchema.safeParse({ name: "Projet", color: "bleu" }).success,
+    ).toBe(false);
+    expect(projectUpdateSchema.parse({ archived: true, code: "" })).toEqual({
+      archived: true,
+      code: null,
+    });
+    expect(projectUpdateSchema.safeParse({ archived: "oui" }).success).toBe(
+      false,
+    );
+  });
+
+  it("valide la configuration des chapitres et complète les chapitres manquants", () => {
+    const config = reportConfigSchema.parse({
+      chapters: [
+        {
+          id: "keyUpdate",
+          label: "  Mise à jour  ",
+          type: "text",
+          enabled: false,
+        },
+        { id: "needsHelp", label: "Aide ?", type: "boolean" },
+        { id: "custom_stack", label: "Stack", type: "list" },
+        { id: "summary", label: "Résumé", type: "textarea" },
+      ],
+    });
+    expect(config.chapters[0]).toEqual({
+      id: "keyUpdate",
+      label: "Mise à jour",
+      type: "text",
+      enabled: false,
+    });
+    expect(config.chapters).toHaveLength(11);
+    expect(config.chapters.map((chapter) => chapter.id)).toEqual(
+      expect.arrayContaining([
+        "needsHelp",
+        "custom_stack",
+        "summary",
+        "comments",
+        "helpDetails",
+      ]),
+    );
+    expect(
+      config.chapters.find((chapter) => chapter.id === "custom_stack"),
+    ).toMatchObject({ label: "Stack", type: "list", enabled: true });
+    expect(
+      config.chapters.find((chapter) => chapter.id === "needsHelp"),
+    ).toMatchObject({ label: "Aide ?", type: "boolean", enabled: true });
+
+    expect(reportConfigSchema.safeParse({ chapters: [] }).success).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: [{ id: "custom_oui", label: "Oui", type: "boolean" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: [{ id: "summary", label: "Résumé", type: "boolean" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: [{ id: "custom_bad!", label: "Invalide", type: "text" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: [{ id: "summary", label: "   ", type: "text" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: [{ id: "summary", label: "x".repeat(81), type: "text" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: [
+          { id: "summary", label: "Premier", type: "text" },
+          { id: "summary", label: "Second", type: "text" },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      reportConfigSchema.safeParse({
+        chapters: Array.from({ length: 41 }, (_, index) => ({
+          id: `custom_c${index}`,
+          label: `Chapitre ${index}`,
+          type: "text",
+        })),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("valide les champs personnalisés, le projet et la signature d'un rapport", () => {
+    const report = reportCreateSchema.parse({
+      reportDate: "2026-03-02",
+      projectId: "",
+      customFields: {
+        custom_note: "  Texte libre  ",
+        custom_list: [" A ", " B "],
+      },
+      includeSignature: true,
+      signerName: "  Ada Lovelace  ",
+      signerRole: "  Ingénieure  ",
+      signatureDate: "2026-03-05",
+      includeSupervisorSignature: true,
+      supervisorSignerName: "  Charles Babbage  ",
+      supervisorSignerRole: "  Directeur technique  ",
+      supervisorSignatureDate: "2026-03-06",
+    });
+    expect(report.projectId).toBeNull();
+    expect(report.customFields).toEqual({
+      custom_note: "Texte libre",
+      custom_list: ["A", "B"],
+    });
+    expect(report.includeSignature).toBe(true);
+    expect(report.signerName).toBe("Ada Lovelace");
+    expect(report.signerRole).toBe("Ingénieure");
+    expect(report.signatureDate).toBe("2026-03-05");
+    expect(report.includeSupervisorSignature).toBe(true);
+    expect(report.supervisorSignerName).toBe("Charles Babbage");
+    expect(report.supervisorSignerRole).toBe("Directeur technique");
+    expect(report.supervisorSignatureDate).toBe("2026-03-06");
+
+    const defaults = reportCreateSchema.parse({ reportDate: "2026-03-02" });
+    expect(defaults).toMatchObject({
+      includeSignature: false,
+      includeSupervisorSignature: false,
+      customFields: {},
+    });
+
+    expect(
+      reportCreateSchema.safeParse({
+        reportDate: "2026-03-02",
+        projectId: "pas-un-uuid",
+      }).success,
+    ).toBe(false);
+    expect(
+      reportCreateSchema.safeParse({
+        reportDate: "2026-03-02",
+        customFields: { mauvais_champ: "x" },
+      }).success,
+    ).toBe(false);
+    expect(
+      reportCreateSchema.safeParse({
+        reportDate: "2026-03-02",
+        customFields: { custom_oui: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      reportCreateSchema.safeParse({
+        reportDate: "2026-03-02",
+        signatureDate: "05/03/2026",
+      }).success,
+    ).toBe(false);
+    expect(
+      reportCreateSchema.safeParse({
+        reportDate: "2026-03-02",
+        supervisorSignatureDate: "06/03/2026",
+      }).success,
+    ).toBe(false);
+
+    expect(reportsQuerySchema.parse({ projectId })).toEqual({ projectId });
+    expect(
+      reportsQuerySchema.safeParse({ projectId: "pas-un-uuid" }).success,
+    ).toBe(false);
+    expect(reportByDateQuerySchema.parse({ projectId })).toEqual({
+      projectId,
+    });
+    expect(
+      weeklyPdfQuerySchema.parse({
+        from: "2026-03-02",
+        to: "2026-03-06",
+        weekNo: "10",
+        projectId,
+      }),
+    ).toEqual({
+      from: "2026-03-02",
+      to: "2026-03-06",
+      weekNo: 10,
+      projectId,
+    });
+  });
+
+  it("accepte la signature, les chapitres et les champs partiels du profil", () => {
+    const profile = profileSchema.parse({
+      signatureName: "  Ada Lovelace ",
+      signatureRole: "  Ingénieure ",
+      supervisorSignatureName: "  Charles Babbage ",
+      supervisorSignatureRole: "  Directeur technique ",
+      reportConfig: {
+        chapters: [
+          { id: "summary", label: "Synthèse", type: "textarea", enabled: true },
+        ],
+      },
+    });
+    expect(profile.signatureName).toBe("Ada Lovelace");
+    expect(profile.signatureRole).toBe("Ingénieure");
+    expect(profile.supervisorSignatureName).toBe("Charles Babbage");
+    expect(profile.supervisorSignatureRole).toBe("Directeur technique");
+    expect(profile.reportConfig?.chapters).toHaveLength(10);
+    expect(
+      profile.reportConfig?.chapters.find(
+        (chapter) => chapter.id === "summary",
+      ),
+    ).toMatchObject({ label: "Synthèse", enabled: true });
+    expect(profileSchema.parse({}).firstName).toBeUndefined();
+    expect(
+      profileSchema.safeParse({
+        reportConfig: { chapters: [] },
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -392,6 +636,114 @@ describe("profil et sauvegarde", () => {
         application: "rapMake",
         formatVersion: 3,
         stageDays: [{ dayDate: "2026-03-06", kind: "inconnu" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("valide une sauvegarde v5 avec les signatures du stagiaire et du maître de stage", () => {
+    const projectId = "3f2b8d4e-9c1a-4e7b-8d2f-1234567890ab";
+    const backup = backupRestoreSchema.parse({
+      application: "rapMake",
+      formatVersion: 5,
+      profile: {
+        firstName: "Ada",
+        signatureName: "Ada Lovelace",
+        supervisorSignatureName: "Charles Babbage",
+        supervisorSignatureRole: "Directeur technique",
+        reportConfig: {
+          chapters: [{ id: "custom_stack", label: "Stack", type: "list" }],
+        },
+      },
+      signature: {
+        fileName: "signature.png",
+        fileType: "image/png",
+        contentBase64: "AAAA",
+      },
+      supervisorSignature: {
+        fileName: "signature-maitre.png",
+        fileType: "image/png",
+        contentBase64: "BBBB",
+      },
+      projects: [
+        {
+          id: projectId,
+          name: " Projet Alpha ",
+          code: "ALPHA",
+          color: "#AABBCC",
+        },
+      ],
+      reports: [
+        {
+          reportDate: "2026-03-02",
+          projectId,
+          customFields: { custom_stack: ["React", "PostgreSQL"] },
+          includeSignature: true,
+          signerName: "Ada Lovelace",
+          signerRole: "Ingénieure",
+          signatureDate: "2026-03-05",
+          includeSupervisorSignature: true,
+          supervisorSignerName: "Charles Babbage",
+          supervisorSignerRole: "Directeur technique",
+          supervisorSignatureDate: "2026-03-06",
+        },
+      ],
+    });
+    expect(backup.projects[0]).toMatchObject({
+      id: projectId,
+      name: "Projet Alpha",
+      code: "ALPHA",
+      color: "#aabbcc",
+      archived: false,
+    });
+    expect(backup.signature?.fileName).toBe("signature.png");
+    expect(backup.supervisorSignature?.fileName).toBe("signature-maitre.png");
+    expect(backup.profile?.supervisorSignatureName).toBe("Charles Babbage");
+    expect(backup.reports[0]).toMatchObject({
+      projectId,
+      customFields: { custom_stack: ["React", "PostgreSQL"] },
+      includeSignature: true,
+      signerName: "Ada Lovelace",
+      signerRole: "Ingénieure",
+      signatureDate: "2026-03-05",
+      includeSupervisorSignature: true,
+      supervisorSignerName: "Charles Babbage",
+      supervisorSignerRole: "Directeur technique",
+      supervisorSignatureDate: "2026-03-06",
+    });
+    expect(backup.profile?.reportConfig?.chapters).toHaveLength(11);
+
+    // Une sauvegarde v4 reste acceptée et prend les valeurs par défaut.
+    const legacy = backupRestoreSchema.parse({
+      application: "rapMake",
+      formatVersion: 4,
+      reports: [{ reportDate: "2026-03-02" }],
+    });
+    expect(legacy.supervisorSignature).toBeUndefined();
+    expect(legacy.reports[0]).toMatchObject({
+      includeSupervisorSignature: false,
+    });
+    expect(legacy.reports[0]?.supervisorSignerName).toBeUndefined();
+    expect(legacy.reports[0]?.supervisorSignerRole).toBeUndefined();
+    expect(legacy.reports[0]?.supervisorSignatureDate).toBeUndefined();
+
+    expect(
+      backupRestoreSchema.safeParse({
+        application: "rapMake",
+        formatVersion: 6,
+      }).success,
+    ).toBe(false);
+    expect(
+      backupRestoreSchema.safeParse({
+        application: "rapMake",
+        formatVersion: 4,
+        projects: [{ name: "  ", color: "#000000" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      backupRestoreSchema.safeParse({
+        application: "rapMake",
+        formatVersion: 4,
+        reports: [{ reportDate: "2026-03-02", projectId: "invalide" }],
       }).success,
     ).toBe(false);
   });

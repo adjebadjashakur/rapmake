@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { Attachment, Profile, Report } from "../db/schema";
+import type { Attachment, Profile, Project, Report } from "../db/schema";
+import type { ReportConfig } from "./reportConfig";
 import {
   generateDailyPdf,
   generateSynthesisPdf,
@@ -35,6 +36,13 @@ const profile = {
   companyLogo: null,
   schoolLogo: null,
   pdfSettings: null,
+  signatureName: null,
+  signatureRole: null,
+  reportConfig: null,
+  signatureImage: null,
+  supervisorSignatureName: null,
+  supervisorSignatureRole: null,
+  supervisorSignatureImage: null,
   createdAt: new Date("2026-03-02T09:00:00Z"),
   updatedAt: new Date("2026-03-02T09:00:00Z"),
 } satisfies Profile;
@@ -54,6 +62,16 @@ const report = {
   needsHelp: false,
   helpDetails: null,
   comments: null,
+  projectId: null,
+  customFields: {},
+  includeSignature: false,
+  signerName: null,
+  signerRole: null,
+  signatureDate: null,
+  includeSupervisorSignature: false,
+  supervisorSignerName: null,
+  supervisorSignerRole: null,
+  supervisorSignatureDate: null,
   status: "termine",
   createdAt: new Date("2026-03-02T17:00:00Z"),
   updatedAt: new Date("2026-03-02T17:00:00Z"),
@@ -137,11 +155,120 @@ describe("génération PDF", () => {
     expect(text).toContain("LE STAGIAIRE");
     expect(text).toContain("Babbage");
     expect(text).toContain("ada@example.test");
-    expect(text).toContain("..");
+    expect(text).toContain("Document généré avec rapMake.");
     expect(text).not.toMatch(/Document généré le/);
+    expect(text).not.toContain("Signature électronique");
     const totals = pageNumbers(text);
     expect(totals.length).toBeGreaterThanOrEqual(3);
     expect(new Set(totals).size).toBe(1);
+    const mentionCount = text.split("Document généré avec rapMake.").length - 1;
+    expect(mentionCount).toBe(totals.length);
+  });
+
+  it("rend les chapitres dynamiques, le projet et la signature dans les visas", async () => {
+    const project = {
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Projet Alpha",
+      code: "ALPHA",
+      description: "Refonte du portail",
+      color: "#2563eb",
+      archived: false,
+      createdAt: new Date("2026-03-01T09:00:00Z"),
+      updatedAt: new Date("2026-03-01T09:00:00Z"),
+    } satisfies Project;
+    const config: ReportConfig = {
+      chapters: [
+        {
+          id: "keyUpdate",
+          label: "Mise à jour clé",
+          type: "text",
+          enabled: false,
+        },
+        {
+          id: "summary",
+          label: "Résumé personnalisé",
+          type: "textarea",
+          enabled: true,
+        },
+        {
+          id: "custom_indicateur",
+          label: "Indicateur clé",
+          type: "text",
+          enabled: true,
+        },
+        {
+          id: "custom_stack",
+          label: "Stack complémentaire",
+          type: "list",
+          enabled: true,
+        },
+      ],
+    };
+    const enrichedReport = {
+      ...report,
+      projectId: project.id,
+      keyUpdate: "Texte masqué par la configuration",
+      summary: "Résumé affiché",
+      needsHelp: false,
+      helpDetails: "Détail qui doit rester masqué",
+      customFields: {
+        custom_indicateur: "8 h productives",
+        custom_stack: ["React", "PostgreSQL"],
+      },
+      includeSignature: true,
+      signerName: "Ada Lovelace",
+      signerRole: "Ingénieure",
+      signatureDate: "2026-03-05",
+      includeSupervisorSignature: false,
+      supervisorSignerName: null,
+      supervisorSignerRole: null,
+      supervisorSignatureDate: null,
+    } satisfies Report;
+
+    const buffer = await generateDailyPdf(
+      enrichedReport,
+      { ...profile, reportConfig: config },
+      attachments,
+      { project, config },
+    );
+    expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
+    const text = pdfText(buffer);
+    expect(text).toContain("PROJET SUIVI");
+    expect(text).toContain("PROJET ASSOCIÉ");
+    expect(text).toContain("Projet Alpha");
+    expect(text).toContain("DESCRIPTION DU PROJET");
+    expect(text).toContain("Refonte du portail");
+    expect(text).toContain("RÉSUMÉ PERSONNALISÉ");
+    expect(text).toContain("Résumé affiché");
+    expect(text).not.toContain("RÉSUMÉ DU TRAVAIL");
+    expect(text).not.toContain("Texte masqué par la configuration");
+    expect(text).toContain("INDICATEUR CLÉ");
+    expect(text).toContain("8 h productives");
+    expect(text).toContain("STACK COMPLÉMENTAIRE");
+    expect(text).toContain("React");
+    expect(text).toContain("PostgreSQL");
+    expect(text).not.toContain("Détail qui doit rester masqué");
+    expect(text).toContain("Visas");
+    expect(text).not.toContain("SIGNATURE ÉLECTRONIQUE");
+    expect(text).not.toContain("Signature électronique - rapMake");
+    expect(text).toContain("Ada Lovelace");
+    expect(text).toContain("Ingénieure");
+    expect(text).toContain("jeudi 5 mars 2026");
+  });
+
+  it("affiche les détails du besoin d'aide lorsqu'il est activé", async () => {
+    const buffer = await generateDailyPdf(
+      {
+        ...report,
+        needsHelp: true,
+        helpDetails: "Blocage sur la CI",
+      },
+      profile,
+      attachments,
+    );
+    const text = pdfText(buffer);
+    expect(text).toContain("BESOIN D'AIDE OU DE SUPPORT ?");
+    expect(text).toContain("Blocage sur la CI");
   });
 
   it("masque les éléments désactivés dans le rapport journalier", async () => {
